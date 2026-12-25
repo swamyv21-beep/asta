@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomCode(id) {
+      return id is string && id.size() >= 4 && id.size() <= 6 && id.matches('^[A-Z0-9]{4,6}$');
+    }
+
+    function isValidActionId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRef(ref) {
+      return ref is string && ref.size() >= 4 && ref.size() <= 32 && ref.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSeat(seat) {
+      return seat in ['red', 'yellow', 'blue', 'green'];
+    }
+
+    function isValidToken(tok) {
+      return tok in ['chinta', 'katte', 'rallu', 'gaju', 'coin'];
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll(['roomCode', 'hostRef', 'status', 'seq', 'slots', 'state', 'lastEvent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomCode', 'hostRef', 'status', 'seq', 'slots', 'state', 'lastEvent', 'createdAt', 'updatedAt'])
+        && data.roomCode is string
+        && data.roomCode == roomId
+        && isValidRoomCode(data.roomCode)
+        && isValidRef(data.hostRef)
+        && data.status is string
+        && data.status in ['waiting', 'playing', 'ended', 'closed']
+        && data.seq is number
+        && data.seq >= 0
+        && data.seq <= 1000000
+        && data.slots is map
+        && data.slots.keys().hasOnly(['red', 'yellow', 'blue', 'green'])
+        && (data.state == null || (
+          data.state is map
+          && data.state.keys().size() <= 32
+        ))
+        && (data.lastEvent == null || (
+          data.lastEvent is map
+          && data.lastEvent.keys().size() <= 12
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomAction(data) {
+      return data.keys().hasAll(['type', 'joinRef', 'createdAt'])
+        && data.keys().hasOnly(['type', 'joinRef', 'seatId', 'name', 'token', 'coinId', 'createdAt'])
+        && data.type is string
+        && data.type in ['HELLO', 'BYE', 'REQ_THROW', 'REQ_RELEASE', 'REQ_MOVE']
+        && isValidRef(data.joinRef)
+        && (!('seatId' in data) || data.seatId == null || isValidSeat(data.seatId))
+        && (!('name' in data) || data.name == null || (data.name is string && data.name.size() <= 16))
+        && (!('token' in data) || data.token == null || isValidToken(data.token))
+        && (!('coinId' in data) || data.coinId == null || (data.coinId is string && data.coinId.size() <= 32))
+        && data.createdAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Online Ashta Chamma rooms (no PII, room-code gated, no listing)
+    match /rooms/{roomId} {
+      allow get: if isValidRoomCode(roomId);
+      allow list: if false;
+
+      allow create: if isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().status == 'waiting'
+        && incoming().seq == 0
+        && incoming().state == null
+        && incoming().lastEvent == null
+        && incoming().slots.keys().hasOnly(['red'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && existing().status != 'closed'
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostRef == existing().hostRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().seq >= existing().seq
+        && (
+          // Action: Update lobby slots or close room
+          (incoming().diff(existing()).affectedKeys().hasOnly(['slots', 'status', 'seq', 'updatedAt']))
+          ||
+          // Action: Start/sync game state and events
+          (incoming().diff(existing()).affectedKeys().hasOnly(['slots', 'status', 'state', 'lastEvent', 'seq', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      // Transient guest actions subcollection (validated against parent room existence)
+      match /actions/{actionId} {
+        allow get, list: if isValidRoomCode(roomId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId)
+          && isValidActionId(actionId)
+          && isValidRoomAction(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'closed';
+
+        allow update: if false;
+
+        allow delete: if isValidRoomCode(roomId)
+          && isValidActionId(actionId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+      }
+    }
+  }
+}

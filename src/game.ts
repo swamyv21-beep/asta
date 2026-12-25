@@ -1,3 +1,20 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  type Unsubscribe,
+} from "firebase/firestore";
+import { db, handleFirestoreError, OperationType } from "./firebase";
+
 type ThemeName = "mud" | "dark";
 type Lang = "en" | "te";
 type SeatId = "red" | "yellow" | "blue" | "green";
@@ -1915,11 +1932,12 @@ export function initAshtaChamma(): void {
   }
 
   /* =========================================================
-     7. ONLINE MULTIPLAYER (WEBSOCKET ROOM SERVER + AUTO-REJOIN)
+     7. ONLINE MULTIPLAYER (FIREBASE FIRESTORE REAL-TIME)
+     Works everywhere: Vercel, AI Studio, mobile, multi-tab
      ========================================================= */
   // Use sessionStorage so two tabs in the same browser get unique player tokens & never collide
   let persistentToken = safeReadSessionJSON<string>(CLIENT_TOKEN_KEY);
-  if (!persistentToken) {
+  if (!persistentToken || !/^[a-zA-Z0-9_-]{4,32}$/.test(persistentToken)) {
     persistentToken =
       "sv-" +
       Math.random().toString(36).slice(2, 10) +
@@ -1928,7 +1946,6 @@ export function initAshtaChamma(): void {
   }
 
   const Net = {
-    socket: null as WebSocket | null,
     isHost: false,
     roomCode: null as string | null,
     mySeatId: null as SeatId | null,
@@ -1936,14 +1953,36 @@ export function initAshtaChamma(): void {
     connected: false,
     connecting: false,
     userLeftExplicitly: false,
+    sessionGen: 0,
+    roomUnsub: null as Unsubscribe | null,
+    actionsUnsub: null as Unsubscribe | null,
+    processedActionIds: new Set<string>(),
+    roomSeq: 0,
+    lastSeenSeq: -1,
     reconnectAttempts: 0,
     reconnectTimer: undefined as number | undefined,
-    heartbeatTimer: undefined as number | undefined,
     connectTimeoutTimer: undefined as number | undefined,
-    lastHostPong: Date.now(),
     lobbySlots: {} as Partial<Record<SeatId, LobbySlot>>,
   };
   let celebratedWinnerKey: string | null = null;
+
+  function sanitizeFirestoreObj<T>(val: T): T {
+    return JSON.parse(JSON.stringify(val)) as T;
+  }
+
+  function sanitizeNetName(raw: unknown, fallback: string): string {
+    const cleaned = String(raw ?? "")
+      .replace(/[\u0000-\u001f\u007f]/g, "")
+      .trim()
+      .slice(0, 16);
+    return cleaned || fallback;
+  }
+
+  function sanitizeRef(raw: unknown): string {
+    return String(raw ?? "")
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 32);
+  }
 
   function setOnlineActionButtonsDisabled(disabled: boolean): void {
     const createBtn = el<HTMLButtonElement>("btnCreateOnlineRoom");
@@ -1967,7 +2006,7 @@ export function initAshtaChamma(): void {
       isHost: Net.isHost,
       roomCode: Net.roomCode,
       mySeatId: Net.mySeatId,
-      name: el<HTMLInputElement>("netPlayerName").value.trim() || "Player",
+      name: sanitizeNetName(el<HTMLInputElement>("netPlayerName").value, "Player"),
       token: validToken(el<HTMLSelectElement>("netPlayerToken").value),
       lobbySlots: Net.lobbySlots,
       state: state && state.mode === "online" ? state : null,
@@ -1978,7 +2017,6 @@ export function initAshtaChamma(): void {
 
   function clearOnlineSession(): void {
     safeWriteSessionJSON(ONLINE_SAVE_KEY, null);
-    // Clean up any legacy localStorage copy from older versions
     safeWriteJSON(ONLINE_SAVE_KEY, null);
   }
 
@@ -2007,11 +2045,6 @@ export function initAshtaChamma(): void {
     el("btnHostBotTakeover").style.display = showTakeover ? "inline-flex" : "none";
   }
 
-  function getWsUrl(): string {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws`;
-  }
-
   function genRoomCode(): string {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let out = "";
@@ -2026,51 +2059,157 @@ export function initAshtaChamma(): void {
   function stopNetTimers(): void {
     clearTimeout(Net.reconnectTimer);
     clearTimeout(Net.connectTimeoutTimer);
-    clearInterval(Net.heartbeatTimer);
     Net.reconnectTimer = undefined;
     Net.connectTimeoutTimer = undefined;
-    Net.heartbeatTimer = undefined;
   }
 
-  function closeCurrentSocket(): void {
-    const sock = Net.socket;
-    Net.socket = null;
-    if (sock) {
+  function stopFirestoreListeners(): void {
+    if (Net.roomUnsub) {
       try {
-        sock.onopen = null;
-        sock.onmessage = null;
-        sock.onclose = null;
-        sock.onerror = null;
-        if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) {
-          sock.close();
-        }
+        Net.roomUnsub();
       } catch {}
+      Net.roomUnsub = null;
+    }
+    if (Net.actionsUnsub) {
+      try {
+        Net.actionsUnsub();
+      } catch {}
+      Net.actionsUnsub = null;
     }
   }
 
-  function wsSend(payload: unknown): boolean {
-    const sock = Net.socket;
-    if (!sock || sock.readyState !== WebSocket.OPEN) return false;
+  function buildFirestoreSlotsPayload(): Record<string, Record<string, unknown>> {
+    const out: Record<string, Record<string, unknown>> = {};
+    SEAT_ORDER.forEach((sid) => {
+      const s = Net.lobbySlots[sid];
+      if (!s) return;
+      out[sid] = {
+        seatId: s.seatId,
+        name: sanitizeNetName(s.name, SEATS[s.seatId].en),
+        token: validToken(s.token),
+        playerToken: sanitizeRef(s.playerToken),
+        isHost: Boolean(s.isHost),
+        connected: Boolean(s.connected),
+        lastSeen: Number(s.lastSeen) || Date.now(),
+      };
+    });
+    return out;
+  }
+
+  async function hostUpdateRoomDoc(
+    patch: {
+      slotsOnly?: boolean;
+      status?: "waiting" | "playing" | "ended" | "closed";
+      gameState?: GameState | null;
+      lastEvent?: Record<string, unknown> | null;
+    }
+  ): Promise<void> {
+    if (!Net.isHost || !Net.roomCode || Net.userLeftExplicitly) return;
+    const roomPath = `rooms/${Net.roomCode}`;
+    const nextSeq = ++Net.roomSeq;
+    const nextStatus =
+      patch.status ||
+      (state && state.mode === "online"
+        ? state.phase === "ended"
+          ? "ended"
+          : "playing"
+        : "waiting");
+    const base: Record<string, unknown> = {
+      slots: buildFirestoreSlotsPayload(),
+      status: nextStatus,
+      seq: nextSeq,
+      updatedAt: serverTimestamp(),
+    };
+    if (!patch.slotsOnly) {
+      base.state =
+        patch.gameState !== undefined
+          ? patch.gameState
+            ? sanitizeFirestoreObj(patch.gameState)
+            : null
+          : state && state.mode === "online"
+            ? sanitizeFirestoreObj(state)
+            : null;
+      base.lastEvent = patch.lastEvent ? sanitizeFirestoreObj(patch.lastEvent) : null;
+    }
     try {
-      sock.send(JSON.stringify(payload));
+      await updateDoc(doc(db, "rooms", Net.roomCode), base);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, roomPath);
+      } catch {
+        // Surface connection status without crashing the UI loop
+      }
+      if (!Net.userLeftExplicitly) {
+        handleNetworkLost(t("Sync delayed — retrying...", "సింక్ ఆలస్యం — మళ్ళీ..."));
+      }
+    }
+  }
+
+  async function writeGuestAction(
+    roomCode: string,
+    payload: {
+      type: "HELLO" | "BYE" | "REQ_THROW" | "REQ_RELEASE" | "REQ_MOVE";
+      seatId?: SeatId | null;
+      name?: string | null;
+      token?: TokenId | null;
+      coinId?: string | null;
+    }
+  ): Promise<boolean> {
+    const actionsPath = `rooms/${roomCode}/actions`;
+    try {
+      const data: Record<string, unknown> = {
+        type: payload.type,
+        joinRef: sanitizeRef(Net.myToken),
+        createdAt: serverTimestamp(),
+      };
+      if (payload.seatId) data.seatId = payload.seatId;
+      if (payload.name !== undefined && payload.name !== null) {
+        data.name = sanitizeNetName(payload.name, "Player");
+      }
+      if (payload.token) data.token = validToken(payload.token);
+      if (payload.coinId) data.coinId = String(payload.coinId).slice(0, 32);
+      await addDoc(collection(db, "rooms", roomCode, "actions"), data);
       return true;
-    } catch {
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, actionsPath);
+      } catch {
+        // Handled cleanly below
+      }
       return false;
     }
   }
 
   function leaveOnlineRoomCleanly(): void {
+    const leavingCode = Net.roomCode;
+    const wasHost = Net.isHost;
+    const wasSeat = Net.mySeatId;
     Net.userLeftExplicitly = true;
-    if (Net.roomCode) {
-      wsSend({ type: "LEAVE_ROOM" });
-    }
+    Net.sessionGen += 1;
     stopNetTimers();
-    closeCurrentSocket();
+    stopFirestoreListeners();
+
+    if (leavingCode) {
+      if (wasHost) {
+        void updateDoc(doc(db, "rooms", leavingCode), {
+          slots: buildFirestoreSlotsPayload(),
+          status: "closed",
+          seq: ++Net.roomSeq,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      } else {
+        void writeGuestAction(leavingCode, { type: "BYE", seatId: wasSeat });
+      }
+    }
+
     Net.isHost = false;
     Net.roomCode = null;
     Net.mySeatId = null;
     Net.connected = false;
     Net.connecting = false;
+    Net.roomSeq = 0;
+    Net.lastSeenSeq = -1;
+    Net.processedActionIds.clear();
     Net.reconnectAttempts = 0;
     Net.lobbySlots = {};
     celebratedWinnerKey = null;
@@ -2096,54 +2235,85 @@ export function initAshtaChamma(): void {
   }
 
   function hostBroadcast(msg: any): void {
-    if (!Net.isHost || !msg || !msg.type) return;
-    if (msg.type === "START_MATCH" || msg.type === "STATE_SYNC") {
-      wsSend({
-        type: "HOST_STATE_SYNC",
-        isStart: msg.type === "START_MATCH",
-        state: msg.state,
+    if (!Net.isHost || !Net.roomCode || !msg || !msg.type) return;
+    if (msg.type === "START_MATCH") {
+      const next = msg.state as GameState;
+      void hostUpdateRoomDoc({
+        status: "playing",
+        gameState: next,
+        lastEvent: { seq: Net.roomSeq + 1, type: "START_MATCH", ts: Date.now() },
       });
       return;
     }
-    if (msg.type === "NET_THROW" || msg.type === "NET_RELEASE" || msg.type === "NET_MOVE") {
-      wsSend({
-        type: "HOST_EVENT",
-        event: msg,
+    if (msg.type === "STATE_SYNC") {
+      const next = msg.state as GameState;
+      void hostUpdateRoomDoc({
+        status: next.phase === "ended" ? "ended" : "playing",
+        gameState: next,
+        lastEvent: { seq: Net.roomSeq + 1, type: "STATE_SYNC", ts: Date.now() },
+      });
+      return;
+    }
+    if (msg.type === "NET_THROW") {
+      void hostUpdateRoomDoc({
+        status: msg.nextState?.phase === "ended" ? "ended" : "playing",
+        gameState: msg.nextState as GameState,
+        lastEvent: {
+          seq: Net.roomSeq + 1,
+          type: "NET_THROW",
+          shells: Array.isArray(msg.shells) ? msg.shells : [1, 0, 1, 0],
+          ts: Date.now(),
+        },
+      });
+      return;
+    }
+    if (msg.type === "NET_RELEASE") {
+      void hostUpdateRoomDoc({
+        status: msg.nextState?.phase === "ended" ? "ended" : "playing",
+        gameState: msg.nextState as GameState,
+        lastEvent: {
+          seq: Net.roomSeq + 1,
+          type: "NET_RELEASE",
+          ts: Date.now(),
+        },
+      });
+      return;
+    }
+    if (msg.type === "NET_MOVE") {
+      void hostUpdateRoomDoc({
+        status: msg.nextState?.phase === "ended" ? "ended" : "playing",
+        gameState: msg.nextState as GameState,
+        lastEvent: {
+          seq: Net.roomSeq + 1,
+          type: "NET_MOVE",
+          coinId: String(msg.coinId || "").slice(0, 32),
+          ts: Date.now(),
+        },
       });
     }
   }
 
   function guestSend(msg: any, notifyOnFail = false): boolean {
-    if (!msg || !msg.type) return false;
-    const ok =
-      msg.type === "REQ_THROW" || msg.type === "REQ_RELEASE" || msg.type === "REQ_MOVE"
-        ? wsSend({ type: "GUEST_ACTION", action: msg })
-        : wsSend(msg);
-    if (!ok && notifyOnFail && !Net.userLeftExplicitly) {
-      handleNetworkLost(t("Connection lost — reconnecting...", "కనెక్షన్ కట్ — మళ్ళీ కనెక్ట్ అవుతోంది..."));
+    if (!Net.roomCode || Net.userLeftExplicitly || !msg || !msg.type) {
+      if (notifyOnFail && !Net.userLeftExplicitly) {
+        handleNetworkLost(t("Connection lost — reconnecting...", "కనెక్షన్ కట్ — మళ్ళీ కనెక్ట్ అవుతోంది..."));
+      }
+      return false;
     }
-    return ok;
-  }
-
-  function startHeartbeat(): void {
-    clearInterval(Net.heartbeatTimer);
-    Net.lastHostPong = Date.now();
-    Net.heartbeatTimer = window.setInterval(() => {
-      if (!Net.roomCode || Net.userLeftExplicitly) return;
-
-      if (!navigator.onLine) {
-        handleNetworkLost(t("Offline — game saved", "ఆఫ్‌లైన్ — ఆట సేవ్‌లో ఉంది"));
-        return;
-      }
-
-      if (Net.connected) {
-        if (Date.now() - Net.lastHostPong > 25000) {
-          handleNetworkLost(t("Reconnecting...", "మళ్ళీ కనెక్ట్ అవుతోంది..."));
-          return;
+    if (msg.type === "REQ_THROW" || msg.type === "REQ_RELEASE" || msg.type === "REQ_MOVE") {
+      const code = Net.roomCode;
+      void writeGuestAction(code, {
+        type: msg.type,
+        seatId: Net.mySeatId,
+        coinId: msg.coinId ? String(msg.coinId).slice(0, 32) : undefined,
+      }).then((ok) => {
+        if (!ok && notifyOnFail && !Net.userLeftExplicitly) {
+          handleNetworkLost(t("Connection lost — reconnecting...", "కనెక్షన్ కట్ — మళ్ళీ కనెక్ట్ అవుతోంది..."));
         }
-        wsSend({ type: "PING", ts: Date.now() });
-      }
-    }, 8000);
+      });
+      return true;
+    }
+    return true;
   }
 
   function handleNetworkLost(reasonText: string): void {
@@ -2160,7 +2330,7 @@ export function initAshtaChamma(): void {
   function scheduleAutoRejoin(): void {
     if (Net.userLeftExplicitly || !Net.roomCode || !isAutoRejoinEnabled()) return;
     clearTimeout(Net.reconnectTimer);
-    const delayMs = Math.min(6000, 1200 + Net.reconnectAttempts * 1000);
+    const delayMs = Math.min(6000, 1500 + Net.reconnectAttempts * 1000);
     Net.reconnectTimer = window.setTimeout(() => {
       attemptReconnectNow();
     }, delayMs);
@@ -2183,14 +2353,162 @@ export function initAshtaChamma(): void {
     else connectGuestPeer(Net.roomCode, true);
   }
 
-  function connectRoomSocket(
-    role: "host" | "guest",
-    code: string,
-    isResume: boolean
-  ): void {
+  function subscribeHostActions(roomCode: string, gen: number): void {
+    if (Net.actionsUnsub) {
+      try {
+        Net.actionsUnsub();
+      } catch {}
+      Net.actionsUnsub = null;
+    }
+    const actionsPath = `rooms/${roomCode}/actions`;
+    const q = query(
+      collection(db, "rooms", roomCode, "actions"),
+      orderBy("createdAt", "asc"),
+      limit(50)
+    );
+    Net.actionsUnsub = onSnapshot(
+      q,
+      (snap) => {
+        if (gen !== Net.sessionGen || Net.userLeftExplicitly || !Net.isHost) return;
+        snap.docChanges().forEach((change) => {
+          if (change.type !== "added") return;
+          const docId = change.doc.id;
+          if (Net.processedActionIds.has(docId)) return;
+          Net.processedActionIds.add(docId);
+          const data = change.doc.data() as Record<string, any>;
+          handleHostActionDoc(data);
+          void deleteDoc(change.doc.ref).catch(() => {});
+        });
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, actionsPath);
+        } catch {
+          // Handle gracefully
+        }
+        if (gen === Net.sessionGen && !Net.userLeftExplicitly) {
+          handleNetworkLost(t("Connection lost — reconnecting...", "కనెక్షన్ కట్ — మళ్ళీ కనెక్ట్..."));
+        }
+      }
+    );
+  }
+
+  function handleHostActionDoc(msg: Record<string, any>): void {
+    if (!msg || !msg.type) return;
+    const joinRef = sanitizeRef(msg.joinRef);
+    if (!joinRef) return;
+
+    if (msg.type === "HELLO") {
+      // Never allow a guest action to overwrite or hijack the host's red seat
+      const existingSlot = SEAT_ORDER.map((sid) => Net.lobbySlots[sid]).find(
+        (s): s is LobbySlot => Boolean(s && !s.isHost && s.playerToken === joinRef)
+      );
+      if (existingSlot) {
+        existingSlot.connected = true;
+        existingSlot.lastSeen = Date.now();
+        existingSlot.name = sanitizeNetName(msg.name || existingSlot.name, existingSlot.name);
+        existingSlot.token = validToken(msg.token || existingSlot.token);
+        Sound.netJoin();
+        if (state && state.mode === "online" && state.players[existingSlot.seatId]) {
+          state.players[existingSlot.seatId]!.name = existingSlot.name;
+          state.players[existingSlot.seatId]!.token = existingSlot.token;
+          logMsg(`🟢 ${existingSlot.name} ${t("rejoined", "తిరిగి జాయిన్ అయ్యారు")}`);
+          renderGame();
+          updateLiveNetBar("ok", `🟢 ${existingSlot.name} ${t("rejoined", "తిరిగి జాయిన్ అయ్యారు")}`, false);
+        }
+        saveOnlineSession();
+        renderOnlineLobby();
+        void hostUpdateRoomDoc({
+          slotsOnly: !(state && state.mode === "online"),
+          gameState: state && state.mode === "online" ? state : null,
+          lastEvent:
+            state && state.mode === "online"
+              ? { seq: Net.roomSeq + 1, type: "STATE_SYNC", ts: Date.now() }
+              : null,
+        });
+        return;
+      }
+
+      if (state && state.mode === "online") return;
+
+      const freeSeat = SEAT_ORDER.find((sid) => !Net.lobbySlots[sid]);
+      if (!freeSeat) return;
+
+      const newSlot: LobbySlot = {
+        seatId: freeSeat,
+        name: sanitizeNetName(msg.name, SEATS[freeSeat].en),
+        token: validToken(msg.token || "rallu"),
+        playerToken: joinRef,
+        isHost: false,
+        connected: true,
+        lastSeen: Date.now(),
+      };
+      Net.lobbySlots[freeSeat] = newSlot;
+      Sound.netJoin();
+      saveOnlineSession();
+      renderOnlineLobby();
+      void hostUpdateRoomDoc({ slotsOnly: true });
+      return;
+    }
+
+    if (msg.type === "BYE") {
+      const slot = SEAT_ORDER.map((sid) => Net.lobbySlots[sid]).find(
+        (s): s is LobbySlot => Boolean(s && !s.isHost && s.playerToken === joinRef)
+      );
+      if (!slot) return;
+      slot.connected = false;
+      slot.lastSeen = Date.now();
+      Sound.netLeave();
+      if (state && state.mode === "online") {
+        logMsg(`👋 ${slot.name} ${t("left", "వెళ్లారు")}`);
+        renderGame();
+        updateLiveNetBar("warn", `🟡 ${slot.name} ${t("left", "వెళ్లారు")}`, false);
+      }
+      saveOnlineSession();
+      renderOnlineLobby();
+      void hostUpdateRoomDoc({ slotsOnly: true });
+      return;
+    }
+
+    if (!state || state.mode !== "online" || isAnimating || state.phase === "ended") return;
+    const senderSlot = SEAT_ORDER.map((sid) => Net.lobbySlots[sid]).find(
+      (s): s is LobbySlot => Boolean(s && !s.isHost && s.playerToken === joinRef)
+    );
+    if (!senderSlot) return;
+    if (curPlayer().id !== senderSlot.seatId) return;
+
+    if (msg.type === "REQ_THROW" && state.phase === "await_throw") {
+      hostRunOnlineThrow();
+    } else if (msg.type === "REQ_RELEASE" && state.phase === "await_move") {
+      if (getLegalActions().canRelease > 0) hostRunOnlineRelease();
+    } else if (msg.type === "REQ_MOVE" && state.phase === "await_move") {
+      const coinId = String(msg.coinId || "");
+      if (getLegalActions().moves.some((m) => m.coinId === coinId)) {
+        hostRunOnlineMove(coinId);
+      }
+    }
+  }
+
+  function formatFriendlyNetError(err: unknown, fallbackEn: string, fallbackTe: string): string {
+    const raw = err instanceof Error ? err.message : String(err || "");
+    if (raw.includes("permission-denied") || raw.includes("Missing or insufficient permissions")) {
+      return t("Room access denied. Please retry.", "రూమ్ యాక్సెస్ లోపం. మళ్ళీ ప్రయత్నించండి.");
+    }
+    if (raw.includes("Quota exceeded")) {
+      return t("Daily room limit reached. Try tomorrow.", "రోజువారీ పరిమితి పూర్తయింది.");
+    }
+    if (raw.includes("offline") || raw.includes("network")) {
+      return t("No internet connection.", "ఇంటర్నెట్ కనెక్షన్ లేదు.");
+    }
+    return t(fallbackEn, fallbackTe);
+  }
+
+  function openHostPeer(code: string, isResume = false): void {
     el("netErr").textContent = "";
     stopNetTimers();
-    closeCurrentSocket();
+    stopFirestoreListeners();
+    const gen = ++Net.sessionGen;
+    Net.processedActionIds.clear();
 
     if (!isResume) {
       if (state && state.mode === "online") {
@@ -2199,278 +2517,349 @@ export function initAshtaChamma(): void {
         state = null;
       }
       Net.lobbySlots = {};
+      Net.roomSeq = 0;
     }
 
     Net.userLeftExplicitly = false;
-    Net.isHost = role === "host";
+    Net.isHost = true;
     Net.roomCode = code;
+    Net.mySeatId = "red";
     Net.connected = false;
     Net.connecting = true;
     setOnlineActionButtonsDisabled(true);
     setNetBadge(
-      role === "host"
-        ? isResume
-          ? t("🟡 Restoring...", "🟡 రీస్టోర్ అవుతోంది...")
-          : t("🟡 Creating...", "🟡 క్రియేట్ అవుతోంది...")
-        : t("🟡 Connecting...", "🟡 కనెక్ట్ అవుతోంది...")
+      isResume ? t("🟡 Restoring...", "🟡 రీస్టోర్ అవుతోంది...") : t("🟡 Creating...", "🟡 క్రియేట్ అవుతోంది...")
     );
 
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(getWsUrl());
-    } catch {
-      Net.connecting = false;
-      setOnlineActionButtonsDisabled(false);
-      el("netErr").textContent = t(
-        "Could not connect to server.",
-        "సర్వర్‌కు కనెక్ట్ కాలేకపోయాం."
-      );
-      setNetBadge(t("🔴 Error", "🔴 లోపం"));
-      if (!isResume) Net.roomCode = null;
-      return;
-    }
+    const myName = sanitizeNetName(el<HTMLInputElement>("netPlayerName").value, "Host");
+    const myTok = validToken(el<HTMLSelectElement>("netPlayerToken").value);
 
-    Net.socket = ws;
+    const createOrRestore = async () => {
+      let targetCode = code;
+      const roomRef = doc(db, "rooms", targetCode);
 
-    Net.connectTimeoutTimer = window.setTimeout(() => {
-      if (Net.socket !== ws || Net.connected || Net.userLeftExplicitly) return;
-      closeCurrentSocket();
-      Net.connecting = false;
-      setOnlineActionButtonsDisabled(false);
-      if (isResume || (state && state.mode === "online")) {
-        handleNetworkLost(t(`Room ${code} slow — retrying...`, `రూమ్ ${code} ఆలస్యం — మళ్ళీ...`));
-      } else {
-        Net.roomCode = null;
-        el("netErr").textContent = t(
-          "Connection timed out. Try again.",
-          "కనెక్షన్ టైమ్‌అవుట్ అయింది. మళ్ళీ ప్రయత్నించండి."
-        );
-        setNetBadge(t("🔴 Timeout", "🔴 టైమ్‌అవుట్"));
+      if (isResume) {
+        try {
+          const snap = await getDoc(roomRef);
+          if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+          if (snap.exists()) {
+            const data = snap.data() as Record<string, any>;
+            if (data.hostRef === Net.myToken && data.status !== "closed") {
+              Net.roomSeq = Number(data.seq) || 0;
+              Net.lobbySlots = (data.slots || {}) as Partial<Record<SeatId, LobbySlot>>;
+              if (!Net.lobbySlots.red) {
+                Net.lobbySlots.red = {
+                  seatId: "red",
+                  name: myName,
+                  token: myTok,
+                  playerToken: Net.myToken,
+                  isHost: true,
+                  connected: true,
+                  lastSeen: Date.now(),
+                };
+              } else {
+                Net.lobbySlots.red.connected = true;
+                Net.lobbySlots.red.lastSeen = Date.now();
+              }
+              if (data.state && isValidGameState(data.state) && !state) {
+                state = data.state;
+              }
+              await hostUpdateRoomDoc({ slotsOnly: true });
+              Net.connected = true;
+              Net.connecting = false;
+              Net.reconnectAttempts = 0;
+              setOnlineActionButtonsDisabled(false);
+              setNetBadge(t("🟢 Room Live", "🟢 రూమ్ లైవ్"));
+              saveOnlineSession();
+              renderOnlineLobby();
+              if (state && state.mode === "online") {
+                buildMugguGrid();
+                showScreen("game");
+                el("cowrieArena").className = `cowrie-arena ${SURFACES[validSurface(state.surface)].css}`;
+                ensureCowrieNodes(state.lastThrow?.shells || [1, 0, 1, 0]);
+                renderGame();
+                scheduleBot();
+              }
+              updateLiveNetBar("ok", `🟢 ${Net.roomCode} • ${t("Restored", "రీస్టోర్ అయింది")}`, false);
+              subscribeHostActions(targetCode, gen);
+              return;
+            }
+          }
+        } catch (err) {
+          try {
+            handleFirestoreError(err, OperationType.GET, `rooms/${targetCode}`);
+          } catch {}
+        }
+        // Fallback: generate a new room code if the old room was closed or purged
+        targetCode = genRoomCode();
+        Net.roomCode = targetCode;
       }
-    }, 10000);
 
-    ws.onopen = () => {
-      if (Net.socket !== ws || Net.userLeftExplicitly) return;
-      const myName = el<HTMLInputElement>("netPlayerName").value.trim() || (role === "host" ? "Host" : "Player");
-      const myTok = validToken(el<HTMLSelectElement>("netPlayerToken").value);
-      if (role === "host") {
-        wsSend({
-          type: "CREATE_ROOM",
-          roomCode: code,
-          isResume,
+      Net.roomSeq = 0;
+      Net.lobbySlots = {
+        red: {
+          seatId: "red",
           name: myName,
           token: myTok,
           playerToken: Net.myToken,
-          lobbySlots: isResume ? Net.lobbySlots : undefined,
-          state: isResume && state && state.mode === "online" ? state : undefined,
-        });
-      } else {
-        wsSend({
-          type: "JOIN_ROOM",
-          roomCode: code,
-          name: myName,
-          token: myTok,
-          playerToken: Net.myToken,
-        });
-      }
-    };
+          isHost: true,
+          connected: true,
+          lastSeen: Date.now(),
+        },
+      };
 
-    ws.onmessage = (ev) => {
-      if (Net.socket !== ws) return;
-      let msg: any;
+      const createRef = doc(db, "rooms", targetCode);
+      const createPayload = {
+        roomCode: targetCode,
+        hostRef: sanitizeRef(Net.myToken),
+        status: "waiting",
+        seq: 0,
+        slots: buildFirestoreSlotsPayload(),
+        state: null,
+        lastEvent: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
       try {
-        msg = JSON.parse(String(ev.data || ""));
-      } catch {
-        return;
-      }
-      if (!msg || !msg.type) return;
-
-      if (msg.type === "PONG") {
-        Net.lastHostPong = Date.now();
-        return;
-      }
-
-      if (msg.type === "ROOM_CREATED") {
-        clearTimeout(Net.connectTimeoutTimer);
-        Net.connectTimeoutTimer = undefined;
-        Net.connected = true;
+        await setDoc(createRef, createPayload);
+      } catch (err) {
+        if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
         Net.connecting = false;
-        Net.isHost = true;
-        Net.roomCode = msg.roomCode;
-        Net.mySeatId = "red";
-        Net.lobbySlots = msg.slots || {};
-        Net.reconnectAttempts = 0;
-        Net.lastHostPong = Date.now();
-        setOnlineActionButtonsDisabled(false);
-        el("netErr").textContent = "";
-        setNetBadge(t("🟢 Room Live", "🟢 రూమ్ లైవ్"));
-        if (msg.state && isValidGameState(msg.state) && !state) {
-          state = msg.state;
-        }
-        saveOnlineSession();
-        startHeartbeat();
-        renderOnlineLobby();
-        if (state && state.mode === "online") {
-          buildMugguGrid();
-          showScreen("game");
-          el("cowrieArena").className = `cowrie-arena ${SURFACES[validSurface(state.surface)].css}`;
-          ensureCowrieNodes(state.lastThrow?.shells || [1, 0, 1, 0]);
-          renderGame();
-          scheduleBot();
-        }
-        updateLiveNetBar(
-          "ok",
-          `🟢 ${Net.roomCode} • ${isResume ? t("Restored", "రీస్టోర్ అయింది") : t("Live", "లైవ్")}`,
-          false
-        );
-        return;
-      }
-
-      if (msg.type === "ERR") {
-        clearTimeout(Net.connectTimeoutTimer);
-        Net.connectTimeoutTimer = undefined;
-        Net.connecting = false;
-        setOnlineActionButtonsDisabled(false);
-        const errCode = String(msg.code || "");
-        const errText =
-          errCode === "ROOM_NOT_FOUND"
-            ? t(`Room ${code} not found.`, `రూమ్ ${code} దొరకలేదు.`)
-            : errCode === "ROOM_FULL"
-              ? t("Room is full (4/4).", "రూమ్ నిండిపోయింది (4/4).")
-              : errCode === "MATCH_STARTED"
-                ? t("Match already started.", "ఆట ఇప్పటికే మొదలైంది.")
-                : String(msg.message || "Error");
-        el("netErr").textContent = errText;
-        if (
-          errCode === "ROOM_NOT_FOUND" ||
-          errCode === "ROOM_FULL" ||
-          errCode === "MATCH_STARTED" ||
-          errCode === "INVALID_CODE"
-        ) {
-          Net.userLeftExplicitly = true;
-          stopNetTimers();
-          closeCurrentSocket();
-          Net.connected = false;
-          Net.roomCode = null;
-          Net.mySeatId = null;
-          Net.lobbySlots = {};
-          clearOnlineSession();
-          setNetBadge(t("🔴 Failed", "🔴 విఫలమైంది"));
-          renderOnlineLobby();
-          updateLiveNetBar("", "");
-        }
-        return;
-      }
-
-      if (Net.isHost) {
-        handleHostReceived(msg);
-      } else {
-        handleGuestReceived(msg);
-      }
-    };
-
-    ws.onerror = () => {
-      // onclose handles reconnection & cleanup reliably
-    };
-
-    ws.onclose = () => {
-      if (Net.socket !== ws) return;
-      clearTimeout(Net.connectTimeoutTimer);
-      Net.connectTimeoutTimer = undefined;
-      Net.socket = null;
-      Net.connecting = false;
-      setOnlineActionButtonsDisabled(false);
-      if (Net.userLeftExplicitly || !Net.roomCode) return;
-      if (Net.connected) {
-        Sound.netLeave();
-        handleNetworkLost(
-          Net.isHost
-            ? t("Disconnected — reconnecting...", "డిస్కనెక్ట్ — మళ్ళీ కనెక్ట్...")
-            : t("Connection lost — rejoining...", "కనెక్షన్ కట్ — మళ్ళీ జాయిన్...")
-        );
-      } else if (isResume || (state && state.mode === "online")) {
-        handleNetworkLost(t("Retrying connection...", "మళ్ళీ ప్రయత్నిస్తోంది..."));
-      } else {
         Net.roomCode = null;
-        el("netErr").textContent = t(
-          "Could not connect to server.",
-          "సర్వర్‌కు కనెక్ట్ కాలేకపోయాం."
-        );
+        setOnlineActionButtonsDisabled(false);
         setNetBadge(t("🔴 Error", "🔴 లోపం"));
+        el("netErr").textContent = formatFriendlyNetError(
+          err,
+          "Could not create room. Please try again.",
+          "రూమ్ క్రియేట్ కాలేదు. మళ్ళీ ప్రయత్నించండి."
+        );
+        try {
+          handleFirestoreError(err, OperationType.CREATE, `rooms/${targetCode}`);
+        } catch {}
+        return;
       }
-    };
-  }
 
-  function openHostPeer(code: string, isResume = false): void {
-    connectRoomSocket("host", code, isResume);
+      if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+      Net.connected = true;
+      Net.connecting = false;
+      Net.reconnectAttempts = 0;
+      setOnlineActionButtonsDisabled(false);
+      el("netErr").textContent = "";
+      setNetBadge(t("🟢 Room Live", "🟢 రూమ్ లైవ్"));
+      saveOnlineSession();
+      renderOnlineLobby();
+      updateLiveNetBar("ok", `🟢 ${Net.roomCode} • ${t("Live", "లైవ్")}`, false);
+      subscribeHostActions(targetCode, gen);
+    };
+
+    void createOrRestore();
   }
 
   function connectGuestPeer(code: string, isResume = false): void {
-    connectRoomSocket("guest", code, isResume);
-  }
+    el("netErr").textContent = "";
+    stopNetTimers();
+    stopFirestoreListeners();
+    const gen = ++Net.sessionGen;
 
-  function handleHostReceived(msg: any): void {
-    if (!msg || !msg.type) return;
-
-    if (msg.type === "LOBBY_SYNC") {
-      Net.lobbySlots = msg.slots || {};
-      saveOnlineSession();
-      renderOnlineLobby();
-      if (state && state.mode === "online") renderGame();
-      return;
-    }
-
-    if (msg.type === "PEER_JOINED" || msg.type === "PEER_REJOINED") {
-      Sound.netJoin();
+    if (!isResume) {
       if (state && state.mode === "online") {
-        const verb =
-          msg.type === "PEER_REJOINED"
-            ? t("rejoined", "తిరిగి జాయిన్ అయ్యారు")
-            : t("joined", "జాయిన్ అయ్యారు");
-        logMsg(`🟢 ${msg.name || "Player"} ${verb}`);
-        renderGame();
-        updateLiveNetBar("ok", `🟢 ${msg.name || "Player"} ${verb}`, false);
+        stopAllTimers();
+        selectedCoinId = null;
+        state = null;
       }
-      return;
+      Net.lobbySlots = {};
+      Net.lastSeenSeq = -1;
     }
 
-    if (msg.type === "PEER_LEFT" || msg.type === "PEER_DISCONNECTED") {
-      Sound.netLeave();
-      if (state && state.mode === "online") {
-        const verb =
-          msg.type === "PEER_LEFT"
-            ? t("left", "వెళ్లారు")
-            : t("disconnected", "డిస్కనెక్ట్ అయ్యారు");
-        logMsg(`${msg.type === "PEER_LEFT" ? "👋" : "⚠️"} ${msg.name || "Player"} ${verb}`);
-        renderGame();
-        updateLiveNetBar("warn", `🟡 ${msg.name || "Player"} ${verb}`, false);
-      }
-      return;
-    }
+    Net.userLeftExplicitly = false;
+    Net.isHost = false;
+    Net.roomCode = code;
+    Net.connected = false;
+    Net.connecting = true;
+    setOnlineActionButtonsDisabled(true);
+    setNetBadge(t("🟡 Connecting...", "🟡 కనెక్ట్ అవుతోంది..."));
 
-    if (msg.type === "GUEST_ACTION") {
-      if (!state || state.mode !== "online" || isAnimating || state.phase === "ended") return;
-      const senderSeat = msg.senderSeat as SeatId | undefined;
-      const action = msg.action;
-      if (!senderSeat || !action || !action.type) return;
-      if (curPlayer().id !== senderSeat) {
-        hostBroadcast({ type: "STATE_SYNC", state });
+    const myName = sanitizeNetName(el<HTMLInputElement>("netPlayerName").value, "Player");
+    const myTok = validToken(el<HTMLSelectElement>("netPlayerToken").value);
+    const roomRef = doc(db, "rooms", code);
+
+    const joinFlow = async () => {
+      let initialData: Record<string, any> | null = null;
+      try {
+        const snap = await getDoc(roomRef);
+        if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+        if (!snap.exists()) {
+          Net.connecting = false;
+          Net.roomCode = null;
+          setOnlineActionButtonsDisabled(false);
+          clearOnlineSession();
+          setNetBadge(t("🔴 Failed", "🔴 విఫలమైంది"));
+          el("netErr").textContent = t(`Room ${code} not found.`, `రూమ్ ${code} దొరకలేదు.`);
+          renderOnlineLobby();
+          updateLiveNetBar("", "");
+          return;
+        }
+        initialData = snap.data() as Record<string, any>;
+      } catch (err) {
+        if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+        Net.connecting = false;
+        if (!isResume) Net.roomCode = null;
+        setOnlineActionButtonsDisabled(false);
+        setNetBadge(t("🔴 Error", "🔴 లోపం"));
+        el("netErr").textContent = formatFriendlyNetError(
+          err,
+          "Could not reach room. Try again.",
+          "రూమ్ చేరలేకపోయాం. మళ్ళీ ప్రయత్నించండి."
+        );
+        try {
+          handleFirestoreError(err, OperationType.GET, `rooms/${code}`);
+        } catch {}
         return;
       }
 
-      if (action.type === "REQ_THROW" && state.phase === "await_throw") {
-        hostRunOnlineThrow();
-      } else if (action.type === "REQ_RELEASE" && state.phase === "await_move") {
-        if (getLegalActions().canRelease > 0) hostRunOnlineRelease();
-        else hostBroadcast({ type: "STATE_SYNC", state });
-      } else if (action.type === "REQ_MOVE" && state.phase === "await_move") {
-        if (getLegalActions().moves.some((m) => m.coinId === action.coinId)) {
-          hostRunOnlineMove(String(action.coinId));
-        } else {
-          hostBroadcast({ type: "STATE_SYNC", state });
+      if (initialData.status === "closed") {
+        Net.connecting = false;
+        Net.roomCode = null;
+        setOnlineActionButtonsDisabled(false);
+        clearOnlineSession();
+        setNetBadge(t("🔴 Host Left", "🔴 Host వెళ్లారు"));
+        el("netErr").textContent = t("Host closed the room.", "Host రూమ్ మూసివేశారు.");
+        renderOnlineLobby();
+        updateLiveNetBar("", "");
+        return;
+      }
+
+      const initSlots = (initialData.slots || {}) as Partial<Record<SeatId, LobbySlot>>;
+      const myExisting = SEAT_ORDER.map((sid) => initSlots[sid]).find(
+        (s): s is LobbySlot => Boolean(s && !s.isHost && s.playerToken === Net.myToken)
+      );
+
+      if (!myExisting) {
+        if (initialData.status !== "waiting") {
+          Net.connecting = false;
+          Net.roomCode = null;
+          setOnlineActionButtonsDisabled(false);
+          setNetBadge(t("🔴 Failed", "🔴 విఫలమైంది"));
+          el("netErr").textContent = t("Match already started.", "ఆట ఇప్పటికే మొదలైంది.");
+          return;
+        }
+        const freeSeat = SEAT_ORDER.find((sid) => !initSlots[sid]);
+        if (!freeSeat) {
+          Net.connecting = false;
+          Net.roomCode = null;
+          setOnlineActionButtonsDisabled(false);
+          setNetBadge(t("🔴 Failed", "🔴 విఫలమైంది"));
+          el("netErr").textContent = t("Room is full (4/4).", "రూమ్ నిండిపోయింది (4/4).");
+          return;
         }
       }
-    }
+
+      // Send HELLO so host assigns our seat (or marks us reconnected)
+      const ok = await writeGuestAction(code, {
+        type: "HELLO",
+        name: myName,
+        token: myTok,
+      });
+      if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+      if (!ok) {
+        Net.connecting = false;
+        if (!isResume) Net.roomCode = null;
+        setOnlineActionButtonsDisabled(false);
+        setNetBadge(t("🔴 Error", "🔴 లోపం"));
+        el("netErr").textContent = t(
+          "Could not join room. Please retry.",
+          "రూమ్‌లో జాయిన్ కాలేకపోయాం. మళ్ళీ ప్రయత్నించండి."
+        );
+        return;
+      }
+
+      // Wait briefly for host to acknowledge our joinRef in slots
+      clearTimeout(Net.connectTimeoutTimer);
+      Net.connectTimeoutTimer = window.setTimeout(() => {
+        if (gen !== Net.sessionGen || Net.connected || Net.userLeftExplicitly) return;
+        Net.connecting = false;
+        setOnlineActionButtonsDisabled(false);
+        el("netErr").textContent = t(
+          `Waiting for host in room ${code}...`,
+          `రూమ్ ${code} Host కోసం వేచి ఉంది...`
+        );
+        setNetBadge(t("🟡 Waiting...", "🟡 వేచి ఉంది..."));
+      }, 8000);
+
+      Net.roomUnsub = onSnapshot(
+        roomRef,
+        (snap) => {
+          if (gen !== Net.sessionGen || Net.userLeftExplicitly) return;
+          if (!snap.exists()) {
+            handleGuestReceived({ type: "HOST_CLOSED" });
+            return;
+          }
+          const data = snap.data() as Record<string, any>;
+          if (data.status === "closed") {
+            handleGuestReceived({ type: "HOST_CLOSED" });
+            return;
+          }
+
+          const slots = (data.slots || {}) as Partial<Record<SeatId, LobbySlot>>;
+          const mySlot = SEAT_ORDER.map((sid) => slots[sid]).find(
+            (s): s is LobbySlot => Boolean(s && !s.isHost && s.playerToken === Net.myToken)
+          );
+          const seq = Number(data.seq) || 0;
+          const ev = data.lastEvent as Record<string, any> | null;
+
+          if (!Net.connected) {
+            if (!mySlot) return;
+            Net.mySeatId = mySlot.seatId;
+            Net.lastSeenSeq = seq;
+            handleGuestReceived({
+              type: "WELCOME",
+              seatId: mySlot.seatId,
+              roomCode: code,
+              slots,
+              state: data.state || null,
+            });
+            return;
+          }
+
+          // Update roster
+          handleGuestReceived({ type: "LOBBY_SYNC", slots });
+
+          if (seq <= Net.lastSeenSeq) return;
+          Net.lastSeenSeq = seq;
+
+          if (ev && ev.type && isValidGameState(data.state)) {
+            if (ev.type === "START_MATCH" || ev.type === "STATE_SYNC") {
+              handleGuestReceived({ type: ev.type, state: data.state });
+            } else if (ev.type === "NET_THROW") {
+              handleGuestReceived({
+                type: "NET_THROW",
+                shells: Array.isArray(ev.shells) ? ev.shells : [1, 0, 1, 0],
+                nextState: data.state,
+              });
+            } else if (ev.type === "NET_RELEASE") {
+              handleGuestReceived({ type: "NET_RELEASE", nextState: data.state });
+            } else if (ev.type === "NET_MOVE") {
+              handleGuestReceived({
+                type: "NET_MOVE",
+                coinId: String(ev.coinId || ""),
+                nextState: data.state,
+              });
+            }
+          }
+        },
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.GET, `rooms/${code}`);
+          } catch {}
+          if (gen === Net.sessionGen && !Net.userLeftExplicitly) {
+            handleNetworkLost(t("Connection lost — rejoining...", "కనెక్షన్ కట్ — మళ్ళీ జాయిన్..."));
+          }
+        }
+      );
+    };
+
+    void joinFlow();
   }
 
   function applyAuthoritativeGuestState(nextState: GameState): void {
@@ -2482,16 +2871,6 @@ export function initAshtaChamma(): void {
   function handleGuestReceived(msg: any): void {
     if (!msg || !msg.type) return;
 
-    if (msg.type === "PING") {
-      Net.lastHostPong = Date.now();
-      guestSend({ type: "PONG", ts: msg.ts });
-      return;
-    }
-    if (msg.type === "PONG") {
-      Net.lastHostPong = Date.now();
-      return;
-    }
-
     if (msg.type === "ERR") {
       el("netErr").textContent = String(msg.message || "Error");
       return;
@@ -2500,14 +2879,20 @@ export function initAshtaChamma(): void {
     if (msg.type === "HOST_CLOSED") {
       Sound.netLeave();
       Net.userLeftExplicitly = true;
+      Net.sessionGen += 1;
       stopNetTimers();
-      closeCurrentSocket();
+      stopFirestoreListeners();
       Net.connected = false;
       Net.connecting = false;
+      Net.roomCode = null;
+      Net.mySeatId = null;
+      Net.lobbySlots = {};
+      clearOnlineSession();
       setOnlineActionButtonsDisabled(false);
       setNetBadge(t("🔴 Host Left", "🔴 Host వెళ్లారు"));
       updateLiveNetBar("err", t("🔴 Host closed the room", "🔴 Host రూమ్ మూసివేశారు"), false);
       el("netErr").textContent = t("Host closed the room.", "Host రూమ్ మూసివేశారు.");
+      renderOnlineLobby();
       return;
     }
 
@@ -2521,12 +2906,10 @@ export function initAshtaChamma(): void {
       Net.lobbySlots = msg.slots || {};
       Net.connected = true;
       Net.reconnectAttempts = 0;
-      Net.lastHostPong = Date.now();
       el("netErr").textContent = "";
       setNetBadge(t("🟢 Connected", "🟢 కనెక్ట్ అయింది"));
       Sound.netJoin();
       saveOnlineSession();
-      startHeartbeat();
       renderOnlineLobby();
       const seatLabel =
         Net.mySeatId && SEATS[Net.mySeatId]

@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Online Ashta Chamma game room keyed by 4-6 character uppercase room code. Contains no PII—only display nicknames, token icons, match state, and latest animation event.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{4,6}$",
+          "description": "Uppercase alphanumeric room code matching document ID."
+        },
+        "hostRef": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable host session reference identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "ended", "closed"],
+          "description": "Current lifecycle status of the room."
+        },
+        "seq": {
+          "type": "number",
+          "description": "Monotonic update sequence number."
+        },
+        "slots": {
+          "type": "object",
+          "description": "Map of seat IDs (red, yellow, blue, green) to public lobby slot metadata."
+        },
+        "state": {
+          "type": "object",
+          "description": "Authoritative GameState snapshot or null while waiting in lobby."
+        },
+        "lastEvent": {
+          "type": "object",
+          "description": "Latest game animation event (NET_THROW, NET_RELEASE, NET_MOVE) or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was last updated."
+        }
+      },
+      "required": ["roomCode", "hostRef", "status", "seq", "slots", "state", "lastEvent", "createdAt", "updatedAt"]
+    },
+    "RoomAction": {
+      "title": "RoomAction",
+      "description": "Transient guest command written to a room's actions subcollection and processed by the room host.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["HELLO", "BYE", "REQ_THROW", "REQ_RELEASE", "REQ_MOVE"],
+          "description": "Guest command type."
+        },
+        "joinRef": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Per-tab guest session reference."
+        },
+        "seatId": {
+          "type": "string",
+          "enum": ["red", "yellow", "blue", "green"],
+          "description": "Optional seat ID claimed by guest after WELCOME."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Optional sanitized player display name."
+        },
+        "token": {
+          "type": "string",
+          "enum": ["chinta", "katte", "rallu", "gaju", "coin"],
+          "description": "Optional token icon ID."
+        },
+        "coinId": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional coin ID for REQ_MOVE."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the action was submitted."
+        }
+      },
+      "required": ["type", "joinRef", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Online game rooms accessed directly by room code (list disabled)."
+    },
+    "/rooms/{roomId}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/RoomAction" },
+      "description": "Transient guest action queue processed by the room host."
+    }
+  }
+}
