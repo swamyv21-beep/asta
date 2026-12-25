@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="mud">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SwamiVerse Presents: అష్ట చెమ్మా (Ashta Chamma)</title>
+  <meta name="description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and PeerJS online multiplayer." />
+  <meta property="og:title" content="SwamiVerse Presents: అష్ట చెమ్మా (Ashta Chamma)" />
+  <meta property="og:description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and PeerJS online multiplayer." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <style>
+    :root,
+    :root[data-theme="mud"] {
+      --bg-base: #382012;
+      --bg-gradient:
+        radial-gradient(circle at 20% 18%, rgba(168, 108, 62, 0.25) 0%, transparent 45%),
+        radial-gradient(circle at 82% 78%, rgba(145, 89, 50, 0.22) 0%, transparent 45%),
+        repeating-radial-gradient(circle at 30% 40%, rgba(255, 232, 200, 0.03) 0 1px, transparent 1px 6px),
+        repeating-linear-gradient(125deg, rgba(22, 11, 5, 0.14) 0 3px, transparent 3px 9px),
+        linear-gradient(160deg, #4b2d1b 0%, #382012 60%, #2c180d 100%);
+      --mud-mid: #57341f;
+      --card-bg: rgba(42, 23, 13, 0.94);
+      --input-bg: #2f1b0f;
+      --modal-bg: #3a2214;
+      --board-stage-bg:
+        radial-gradient(circle at 12px 12px, rgba(251, 247, 236, 0.45) 1.6px, transparent 2px) 0 0 / 24px 24px,
+        radial-gradient(circle at 50% 50%, rgba(128, 79, 46, 0.36), rgba(40, 22, 11, 0.92)),
+        #57341f;
+      --grid-bg: rgba(70, 41, 24, 0.85);
+      --pocket-bg: rgba(34, 18, 10, 0.92);
+      --log-bg: rgba(24, 13, 7, 0.65);
+
+      --chalk: #fbf7ec;
+      --chalk-soft: rgba(251, 247, 236, 0.78);
+      --chalk-dim: rgba(251, 247, 236, 0.28);
+      --gold: #f5c25b;
+      --gold-dark: #b67a19;
+
+      --red: #e53935;
+      --green: #43a047;
+      --blue: #1e88e5;
+      --yellow: #fdd835;
+
+      --radius: 16px;
+      --shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+    }
+
+    /* DARK MODE (Deep Obsidian Chalkboard Theme) */
+    :root[data-theme="dark"] {
+      --bg-base: #0b0f16;
+      --bg-gradient:
+        radial-gradient(circle at 18% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 82% 85%, rgba(245, 194, 91, 0.07) 0%, transparent 45%),
+        linear-gradient(160deg, #111722 0%, #0b0f16 65%, #070a0f 100%);
+      --mud-mid: #141b27;
+      --card-bg: rgba(19, 26, 38, 0.95);
+      --input-bg: #0f1520;
+      --modal-bg: #151c28;
+      --board-stage-bg:
+        radial-gradient(circle at 12px 12px, rgba(238, 242, 246, 0.24) 1.5px, transparent 2px) 0 0 / 24px 24px,
+        radial-gradient(circle at 50% 50%, rgba(30, 41, 59, 0.65), rgba(10, 14, 22, 0.96)),
+        #131a26;
+      --grid-bg: rgba(18, 24, 36, 0.92);
+      --pocket-bg: rgba(12, 16, 24, 0.94);
+      --log-bg: rgba(9, 13, 20, 0.8);
+
+      --chalk: #eef2f6;
+      --chalk-soft: rgba(226, 232, 240, 0.74);
+      --chalk-dim: rgba(148, 163, 184, 0.28);
+      --gold: #f5c25b;
+      --gold-dark: #a87016;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    :focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Noto Sans Telugu", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--chalk);
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      background-image: var(--bg-gradient);
+      transition: background 0.25s ease, color 0.2s ease;
+    }
+
+    button, input, select { font: inherit; color: inherit; }
+
+    .app-shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: clamp(8px, 1.5vw, 20px);
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--card-bg);
+      border: 2px solid var(--chalk-dim);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      cursor: pointer;
+    }
+
+    .brand-logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+      color: #2b1709;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 1.25rem;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    }
+
+    .brand-kicker {
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--chalk-soft);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: clamp(1rem, 2vw, 1.35rem);
+      color: var(--gold);
+      line-height: 1.15;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: clamp(0.7rem, 1.1vw, 0.82rem);
+      color: var(--chalk-soft);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 42px;
+      padding: 8px 13px;
+      border-radius: 11px;
+      border: 1.5px solid var(--chalk-dim);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--chalk);
+      font-weight: 700;
+      font-size: clamp(0.78rem, 1.05vw, 0.92rem);
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: var(--chalk-soft);
+    }
+
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #f5c25b, #c8871d);
+      color: #291608;
+      border-color: #ffe29a;
+    }
+
+    .btn-danger {
+      background: rgba(229, 57, 53, 0.22);
+      border-color: rgba(229, 57, 53, 0.6);
+      color: #ffcdd2;
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+
+    /* Live Persistent Network Banner */
+    .net-live-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 9px 14px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      border: 1.5px solid var(--chalk-dim);
+      background: var(--card-bg);
+    }
+
+    .net-live-bar.show { display: flex; }
+    .net-live-bar.ok   { border-color: #66bb6a; background: rgba(46, 125, 50, 0.22); }
+    .net-live-bar.warn { border-color: var(--gold); background: rgba(245, 194, 91, 0.18); color: var(--gold); }
+    .net-live-bar.err  { border-color: #ff8a80; background: rgba(229, 57, 53, 0.24); color: #ffcdd2; }
+
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    .card {
+      background: var(--card-bg);
+      border: 2px solid var(--chalk-dim);
+      border-radius: var(--radius);
+      padding: clamp(14px, 2vw, 22px);
+      box-shadow: var(--shadow);
+    }
+
+    .resume-strip {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-radius: 14px;
+      border: 2px solid var(--gold);
+      background: rgba(245, 194, 91, 0.14);
+      margin-bottom: 14px;
+    }
+
+    .resume-strip.show { display: flex; }
+
+    /* Home Screen */
+    .home-hero {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 900px) {
+      .home-hero { grid-template-columns: 1fr; }
+    }
+
+    .home-title {
+      font-size: clamp(1.5rem, 3vw, 2.2rem);
+      margin: 0 0 8px;
+      color: var(--gold);
+      line-height: 1.2;
+    }
+
+    .home-tiles {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .home-tile {
+      text-align: left;
+      padding: 16px;
+      border-radius: 14px;
+      border: 1.5px solid var(--chalk-dim);
+      background: rgba(255, 255, 255, 0.05);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .home-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--gold);
+      background: rgba(245, 194, 91, 0.12);
+    }
+
+    .home-tile h3 { margin: 0 0 5px; font-size: 1.04rem; color: var(--gold); }
+    .home-tile p  { margin: 0; font-size: 0.82rem; color: var(--chalk-soft); line-height: 1.4; }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: rgba(245, 194, 91, 0.14);
+      border: 1px solid rgba(245, 194, 91, 0.45);
+      color: var(--gold);
+    }
+
+    /* Setup & Online Grids */
+    .setup-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 940px) {
+      .setup-grid { grid-template-columns: 1fr; }
+    }
+
+    .mode-selector {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    @media (max-width: 560px) {
+      .mode-selector { grid-template-columns: 1fr; }
+    }
+
+    .mode-btn {
+      text-align: left;
+      padding: 14px;
+      border-radius: 14px;
+      border: 2px solid var(--chalk-dim);
+      background: rgba(255, 250, 240, 0.05);
+      cursor: pointer;
+    }
+
+    .mode-btn.selected {
+      border-color: var(--gold);
+      background: rgba(245, 194, 91, 0.16);
+      box-shadow: 0 0 0 2px rgba(245, 194, 91, 0.25);
+    }
+
+    .mode-btn h3 { margin: 0 0 4px; font-size: 1rem; color: var(--gold); }
+    .mode-btn p { margin: 0; font-size: 0.82rem; color: var(--chalk-soft); line-height: 1.4; }
+
+    .player-setup-row {
+      display: grid;
+      grid-template-columns: 88px 1fr 44px 165px 96px;
+      gap: 8px;
+      align-items: center;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1.5px solid var(--chalk-dim);
+      background: rgba(255, 248, 232, 0.05);
+      margin-bottom: 9px;
+    }
+
+    @media (max-width: 720px) {
+      .player-setup-row { grid-template-columns: 1fr 44px; }
+    }
+
+    .p-color-tag {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 800;
+      font-size: 0.88rem;
+    }
+
+    .dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--chalk);
+      flex-shrink: 0;
+    }
+
+    .setup-token-preview {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--pocket-bg);
+      border: 2.5px solid var(--chalk);
+    }
+
+    .setup-token-preview svg {
+      width: 86%;
+      height: 86%;
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.65));
+    }
+
+    input[type="text"], select {
+      width: 100%;
+      min-height: 38px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1.5px solid var(--chalk-dim);
+      background: var(--input-bg);
+      color: var(--chalk);
+      font-size: 0.88rem;
+    }
+
+    .opp-note {
+      display: none;
+      margin: 8px 0 0;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(245, 194, 91, 0.14);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .rule-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--chalk-dim);
+      background: rgba(255, 248, 232, 0.05);
+      margin-bottom: 8px;
+      font-size: 0.86rem;
+    }
+
+    .rule-toggle input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--gold);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .room-code-box {
+      font-size: 2rem;
+      font-weight: 900;
+      letter-spacing: 0.22em;
+      text-align: center;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(245, 194, 91, 0.14);
+      border: 2px dashed var(--gold);
+      color: var(--gold);
+      margin: 10px 0;
+      user-select: all;
+    }
+
+    .net-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid var(--chalk-dim);
+    }
+
+    /* Game Workspace */
+    .game-layout {
+      display: grid;
+      grid-template-columns: minmax(300px, min(78vh, 680px)) minmax(300px, 1fr);
+      gap: clamp(12px, 2vw, 22px);
+      align-items: start;
+      justify-content: center;
+    }
+
+    @media (max-width: 960px) {
+      .game-layout { grid-template-columns: 1fr; }
+    }
+
+    .board-stage {
+      background: var(--board-stage-bg);
+      border: 3px solid var(--chalk);
+      border-radius: 20px;
+      padding: clamp(26px, 3.8vw, 44px);
+      position: relative;
+      box-shadow:
+        var(--shadow),
+        inset 0 0 0 5px rgba(10, 12, 18, 0.35),
+        inset 0 0 0 7px rgba(251, 247, 236, 0.42),
+        inset 0 0 36px rgba(0, 0, 0, 0.5);
+    }
+
+    @media (max-width: 520px) {
+      .board-stage { padding: 30px 22px; }
+    }
+
+    .mud-label {
+      position: absolute;
+      font-size: clamp(0.62rem, 1.3vw, 0.82rem);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--chalk);
+      background: var(--pocket-bg);
+      padding: 1px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--chalk-dim);
+      pointer-events: none;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .mud-label.top { top: 6px; left: 50%; transform: translateX(-50%); }
+    .mud-label.bottom { bottom: 6px; left: 50%; transform: translateX(-50%); }
+    .mud-label.left { left: 11px; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); }
+    .mud-label.right { right: 11px; top: 50%; transform: translate(50%, -50%) rotate(90deg); }
+
+    .home-pocket {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 3px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--pocket-bg);
+      border: 2px solid var(--chalk-soft);
+      z-index: 6;
+      max-width: 44%;
+    }
+
+    .home-pocket.top { top: 3px; right: 10px; }
+    .home-pocket.bottom { bottom: 3px; left: 10px; }
+    .home-pocket.left { top: 10px; left: 3px; flex-direction: column; padding: 6px 3px; max-height: 44%; max-width: none; }
+    .home-pocket.right { bottom: 10px; right: 3px; flex-direction: column; padding: 6px 3px; max-height: 44%; max-width: none; }
+
+    .home-pocket.can-release {
+      border-color: var(--gold);
+      cursor: pointer;
+      animation: pocketGlow 1.15s infinite;
+    }
+
+    @keyframes pocketGlow {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(245, 194, 91, 0.72); }
+      50% { box-shadow: 0 0 0 7px rgba(245, 194, 91, 0.25); }
+    }
+
+    .muggu-grid {
+      display: grid;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border: 3px solid var(--chalk);
+      outline: 2px dashed rgba(251, 247, 236, 0.5);
+      outline-offset: 5px;
+      background: var(--grid-bg);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .muggu-grid.size-5 { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
+    .muggu-grid.size-7 { grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(7, 1fr); }
+
+    .cell {
+      position: relative;
+      border: 1.5px solid rgba(251, 247, 236, 0.82);
+      box-shadow: inset 0 0 0 1px rgba(251, 247, 236, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px;
+      user-select: none;
+      transition: background 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .cell::before {
+      content: "";
+      position: absolute;
+      top: -3.5px;
+      left: -3.5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--chalk);
+      box-shadow: 0 0 2px rgba(255,255,255,0.8);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .cell.start-red    { background: rgba(229, 57, 53, 0.24); }
+    .cell.start-green  { background: rgba(67, 160, 71, 0.24); }
+    .cell.start-blue   { background: rgba(30, 136, 229, 0.24); }
+    .cell.start-yellow { background: rgba(253, 216, 53, 0.22); }
+
+    .cell.bhandaram {
+      background: radial-gradient(circle, rgba(245, 194, 91, 0.36) 0%, rgba(168, 72, 24, 0.56) 100%);
+      box-shadow: inset 0 0 0 2px var(--gold);
+    }
+
+    .chalk-art {
+      position: absolute;
+      inset: 2px;
+      width: calc(100% - 4px);
+      height: calc(100% - 4px);
+      pointer-events: none;
+      opacity: 0.85;
+      z-index: 1;
+    }
+
+    .bhandaram-label {
+      position: absolute;
+      bottom: 2px;
+      font-size: clamp(0.48rem, 1vw, 0.65rem);
+      font-weight: 800;
+      color: var(--gold);
+      text-shadow: 0 1px 2px #000;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .cell.legal-dest {
+      background: rgba(245, 194, 91, 0.36) !important;
+      box-shadow: inset 0 0 0 3px var(--gold) !important;
+      cursor: pointer;
+      z-index: 3;
+    }
+
+    .cell.legal-dest.capture-dest {
+      background: rgba(229, 57, 53, 0.38) !important;
+      box-shadow: inset 0 0 0 3px #ff8a80 !important;
+    }
+
+    .cell.step-trail {
+      background: rgba(245, 194, 91, 0.28) !important;
+      box-shadow: inset 0 0 0 2.5px var(--gold) !important;
+    }
+
+    .cell.touched-flash::after {
+      content: "";
+      position: absolute;
+      inset: 14%;
+      border-radius: 8px;
+      border: 2.5px solid var(--gold);
+      animation: touchPulse 0.32s ease-out forwards;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    @keyframes touchPulse {
+      0% { transform: scale(0.65); opacity: 1; }
+      100% { transform: scale(1.18); opacity: 0; }
+    }
+
+    .cell.cut-shockwave::after {
+      content: "";
+      position: absolute;
+      inset: 10%;
+      border-radius: 50%;
+      border: 3px solid #ff8a80;
+      animation: shockwave 0.55s ease-out forwards;
+      pointer-events: none;
+      z-index: 9;
+    }
+
+    @keyframes shockwave {
+      0% { transform: scale(0.4); opacity: 1; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+
+    .cell.path-crumb::after {
+      content: "";
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--gold);
+      opacity: 0.82;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .cell-tokens {
+      position: relative;
+      z-index: 4;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      width: 100%;
+      height: 100%;
+    }
+
+    .token {
+      width: clamp(24px, 4.8vw, 40px);
+      height: clamp(24px, 4.8vw, 40px);
+      padding: 0;
+      border-radius: 50%;
+      border: 2.5px solid #fff;
+      background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.22) 100%);
+      display: grid;
+      place-items: center;
+      position: relative;
+      cursor: default;
+      will-change: transform;
+    }
+
+    .muggu-grid.size-7 .token {
+      width: clamp(19px, 3.8vw, 32px);
+      height: clamp(19px, 3.8vw, 32px);
+    }
+
+    .cell-tokens.crowded .token {
+      width: clamp(14px, 2.4vw, 22px);
+      height: clamp(14px, 2.4vw, 22px);
+      border-width: 1.8px;
+    }
+
+    .cell-tokens.crowded-8 .token {
+      width: clamp(12px, 1.9vw, 17px);
+      height: clamp(12px, 1.9vw, 17px);
+      border-width: 1.5px;
+    }
+
+    .home-pocket .token {
+      width: 24px;
+      height: 24px;
+      border-width: 2px;
+    }
+
+    .token.owner-red    { border-color: var(--red);    box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 0 6px rgba(229,57,53,0.45); }
+    .token.owner-green  { border-color: var(--green);  box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 0 6px rgba(67,160,71,0.45); }
+    .token.owner-blue   { border-color: var(--blue);   box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 0 6px rgba(30,136,229,0.45); }
+    .token.owner-yellow { border-color: var(--yellow); box-shadow: 0 3px 6px rgba(0,0,0,0.65), inset 0 0 6px rgba(253,216,53,0.45); }
+
+    .token svg {
+      width: 92%;
+      height: 92%;
+      display: block;
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.75));
+    }
+
+    .token-num {
+      position: absolute;
+      bottom: -3px;
+      right: -3px;
+      font-size: 0.56rem;
+      font-weight: 900;
+      padding: 0 3.5px;
+      border-radius: 999px;
+      background: #1a0d05;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.75);
+      line-height: 1.15;
+    }
+
+    .cell-tokens.crowded-8 .token-num { display: none; }
+
+    .token.selectable {
+      cursor: pointer;
+      animation: tokenHop 1.05s infinite ease-in-out;
+      box-shadow: 0 0 0 2.5px var(--gold), 0 0 12px var(--gold);
+    }
+
+    .token.selected {
+      transform: scale(1.22);
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--gold);
+      z-index: 7;
+    }
+
+    .token.airborne {
+      box-shadow: 0 12px 14px rgba(0,0,0,0.7), 0 0 0 2.5px var(--gold);
+      z-index: 10;
+    }
+
+    @keyframes tokenHop {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+
+    /* HUD */
+    .hud-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .turn-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .turn-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .turn-token-preview {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--pocket-bg);
+      border: 3px solid var(--chalk);
+      flex-shrink: 0;
+    }
+
+    .turn-token-preview svg {
+      width: 86%;
+      height: 86%;
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.7));
+    }
+
+    .streak-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      background: rgba(245, 194, 91, 0.16);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      white-space: nowrap;
+    }
+
+    .streak-pill.danger {
+      background: rgba(229, 57, 53, 0.28);
+      border-color: #ff8a80;
+      color: #ffcdd2;
+      animation: pocketGlow 1s infinite;
+    }
+
+    .cowrie-box { text-align: center; }
+
+    .cowrie-arena {
+      position: relative;
+      width: 100%;
+      height: 112px;
+      margin: 8px 0 10px;
+      border-radius: 999px;
+      border: 3px solid var(--gold-dark);
+      box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.78), 0 4px 12px rgba(0,0,0,0.4);
+      overflow: hidden;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .cowrie-arena.surface-mud   { background: radial-gradient(circle, #573621, #2b170c); }
+    .cowrie-arena.surface-wood  { background: repeating-linear-gradient(90deg, rgba(255,220,170,0.04) 0 4px, transparent 4px 14px), radial-gradient(circle, #7a4c25, #3f230d); }
+    .cowrie-arena.surface-brass { background: radial-gradient(circle, #a87b2b, #52380c); border-color: #ffe08a; }
+    [data-theme="dark"] .cowrie-arena.surface-mud { background: radial-gradient(circle, #28303e, #11161f); }
+
+    .cowrie-body {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 38px;
+      height: 50px;
+      margin-left: -19px;
+      margin-top: -25px;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .cowrie-shadow {
+      position: absolute;
+      inset: 6px 4px 2px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.52);
+      filter: blur(2.5px);
+      will-change: transform, opacity;
+    }
+
+    .cowrie-svg-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      will-change: transform;
+    }
+
+    .cowrie-svg-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .roll-banner {
+      padding: 9px 12px;
+      border-radius: 11px;
+      background: rgba(255, 248, 232, 0.07);
+      border: 1px solid var(--chalk-dim);
+      margin-bottom: 10px;
+    }
+
+    .roll-title { font-size: clamp(0.98rem, 1.5vw, 1.15rem); font-weight: 800; color: var(--gold); }
+    .roll-sub { font-size: 0.82rem; color: var(--chalk-soft); }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .action-row .btn-primary {
+      flex: 1;
+      min-width: 170px;
+      min-height: 48px;
+      font-size: 1rem;
+    }
+
+    .score-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .score-tile {
+      padding: 9px 10px;
+      border-radius: 11px;
+      border: 1.5px solid var(--chalk-dim);
+      background: rgba(255, 248, 232, 0.04);
+      font-size: 0.82rem;
+    }
+
+    .score-tile.active {
+      border-color: var(--gold);
+      background: rgba(245, 194, 91, 0.12);
+    }
+
+    .score-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      margin-bottom: 3px;
+    }
+
+    .score-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--chalk-soft);
+    }
+
+    .log-box {
+      max-height: 130px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--log-bg);
+      border: 1px solid var(--chalk-dim);
+      font-size: 0.8rem;
+    }
+
+    .log-line {
+      padding: 3px 0;
+      border-bottom: 1px dashed rgba(251, 247, 236, 0.15);
+    }
+    .log-line:last-child { border-bottom: none; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 14, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 60;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    /* Celebratory Win Confetti Overlay */
+    .confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 65;
+    }
+
+    .modal {
+      background: var(--modal-bg);
+      border: 2px solid var(--chalk-soft);
+      border-radius: 18px;
+      max-width: 720px;
+      width: 100%;
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--chalk-dim);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+
+    .modal-head h2 { margin: 0; font-size: 1.2rem; color: var(--gold); }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      margin: 10px 0;
+    }
+
+    table.data-table th, table.data-table td {
+      padding: 8px 10px;
+      border: 1px solid var(--chalk-dim);
+      text-align: left;
+    }
+
+    table.data-table th {
+      background: rgba(245, 194, 91, 0.15);
+      color: var(--gold);
+    }
+
+    .rules-section {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 248, 232, 0.05);
+      border: 1px solid var(--chalk-dim);
+      margin-bottom: 10px;
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    .rules-section h3 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+      color: var(--gold);
+    }
+
+    .rules-section ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+  </style>
+</head>
+<body>
+  <!-- SHARED PHOTOREALISTIC SVG DEFINITIONS -->
+  <svg style="position:absolute;width:0;height:0;overflow:hidden;" aria-hidden="true">
+    <defs>
+      <radialGradient id="gradChinta" cx="34%" cy="28%" r="72%">
+        <stop offset="0%" stop-color="#a86239"/><stop offset="38%" stop-color="#693115"/><stop offset="78%" stop-color="#331407"/><stop offset="100%" stop-color="#1a0802"/>
+      </radialGradient>
+      <linearGradient id="gradChintaRim" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#d2966d"/><stop offset="100%" stop-color="#4e230d"/>
+      </linearGradient>
+      <linearGradient id="gradWoodTop" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#dfb27c"/><stop offset="35%" stop-color="#b57d46"/><stop offset="78%" stop-color="#7c4c23"/><stop offset="100%" stop-color="#4f2d11"/>
+      </linearGradient>
+      <linearGradient id="gradWoodBot" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ba844e"/><stop offset="45%" stop-color="#8b592d"/><stop offset="100%" stop-color="#4a280e"/>
+      </linearGradient>
+      <radialGradient id="gradPebble" cx="32%" cy="26%" r="74%">
+        <stop offset="0%" stop-color="#ebe6dc"/><stop offset="30%" stop-color="#b9b1a4"/><stop offset="70%" stop-color="#7c756b"/><stop offset="100%" stop-color="#423d37"/>
+      </radialGradient>
+      <linearGradient id="gradGlassBase" x1="10%" y1="5%" x2="90%" y2="95%">
+        <stop offset="0%" stop-color="#b8fff6" stop-opacity="0.95"/><stop offset="45%" stop-color="#48c9b8" stop-opacity="0.88"/><stop offset="100%" stop-color="#0f6c64" stop-opacity="0.95"/>
+      </linearGradient>
+      <linearGradient id="gradGlassFacet" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+      </linearGradient>
+      <radialGradient id="gradCoin" cx="34%" cy="30%" r="72%">
+        <stop offset="0%" stop-color="#fff4b8"/><stop offset="32%" stop-color="#e5b84b"/><stop offset="72%" stop-color="#a87619"/><stop offset="100%" stop-color="#694608"/>
+      </radialGradient>
+      <radialGradient id="gradCowrieOpen" cx="38%" cy="32%" r="70%">
+        <stop offset="0%" stop-color="#ffffff"/><stop offset="55%" stop-color="#f3ead8"/><stop offset="85%" stop-color="#d7c099"/><stop offset="100%" stop-color="#9e7f52"/>
+      </radialGradient>
+      <radialGradient id="gradCowrieClosed" cx="34%" cy="28%" r="75%">
+        <stop offset="0%" stop-color="#faeed6"/><stop offset="35%" stop-color="#d9a86c"/><stop offset="75%" stop-color="#9a5c28"/><stop offset="100%" stop-color="#592e0e"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <div class="app-shell">
+    <!-- HEADER WITH HOME & DARK MODE -->
+    <header class="topbar">
+      <div class="brand" id="brandHomeClick" title="Home" data-i18n-title="navHome">
+        <div class="brand-logo" aria-hidden="true" id="brandLogoGlyph">A</div>
+        <div>
+          <div class="brand-kicker">SwamiVerse</div>
+          <h1 data-i18n="brandTitle">Ashta Chamma</h1>
+          <p data-i18n="brandSub">5×5 &amp; 7×7 • Local &amp; Online</p>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <button class="btn btn-sm" id="btnNavHome" data-i18n="navHome">🏠 Home</button>
+        <button class="btn btn-sm" id="btnNavSetup" data-i18n="navSetup">⚙ Setup</button>
+        <button class="btn btn-sm btn-primary" id="btnNavOnline" data-i18n="navOnline">🌐 Online</button>
+        <button class="btn btn-sm" id="btnNavBoard" style="display:none;" data-i18n="navBoard">🎲 Board</button>
+        <button class="btn btn-sm" id="btnLeaderboard" data-i18n="navLeaderboard">🏆 Ranks</button>
+        <button class="btn btn-sm" id="btnRules" data-i18n="navRules">📜 Rules</button>
+        <button class="btn btn-sm" id="btnLang" title="Switch language">తెలుగు</button>
+        <button class="btn btn-sm" id="btnTheme" title="Toggle theme">🌙 Dark</button>
+        <button class="btn btn-sm" id="btnSound">🔊 ON</button>
+        <button class="btn btn-sm btn-primary" id="btnRestart" style="display:none;" data-i18n="navRestart">↻ Restart</button>
+      </div>
+    </header>
+
+    <!-- PERSISTENT LIVE NETWORK STATUS BAR -->
+    <div class="net-live-bar" id="netLiveBar" role="status" aria-live="polite">
+      <span id="netLiveText">🟢 Connected</span>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-sm" id="btnHostBotTakeover" style="display:none;" data-i18n="btnBotTakeover">🤖 Bot Turn</button>
+        <button class="btn btn-sm btn-primary" id="btnManualReconnect" style="display:none;" data-i18n="btnReconnect">🔄 Reconnect</button>
+      </div>
+    </div>
+
+    <!-- AUTO-SAVE / AUTO-REJOIN BANNER -->
+    <div class="resume-strip" id="resumeStrip">
+      <div>
+        <strong style="color:var(--gold);" id="resumeTitle" data-i18n="savedMatchTitle">💾 Saved match</strong>
+        <div style="font-size:0.82rem;color:var(--chalk-soft);" id="resumeDesc"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" id="btnResumeSaved" data-i18n="btnResume">▶ Resume</button>
+        <button class="btn btn-sm btn-danger" id="btnDiscardSaved" data-i18n="btnDiscard">✕ Discard</button>
+      </div>
+    </div>
+
+    <!-- SCREEN 0: HOME SCREEN -->
+    <section id="screen-home" class="screen active">
+      <div class="home-hero">
+        <div class="card">
+          <div class="pill-row">
+            <span class="pill">5×5 &amp; 7×7</span>
+            <span class="pill" data-i18n="pillCowries">4 Cowries</span>
+            <span class="pill" data-i18n="pillOnline">Online</span>
+            <span class="pill" data-i18n="pillThemes">Mud / Dark</span>
+          </div>
+          <h2 class="home-title" data-i18n="homeTitle">Play Ashta Chamma</h2>
+          <p style="color:var(--chalk-soft);margin:0 0 14px;" data-i18n="homeSub">
+            Classic board. Physics cowries. Auto-save.
+          </p>
+
+          <div class="home-tiles">
+            <button class="home-tile" id="homeQuick2P" type="button">
+              <h3 data-i18n="tile2PTitle">⚔️ 2 Players</h3>
+              <p data-i18n="tile2PDesc">Opposite sides</p>
+            </button>
+            <button class="home-tile" id="homeQuickSolo" type="button">
+              <h3 data-i18n="tileSoloTitle">🤖 Solo vs 3 Bots</h3>
+              <p data-i18n="tileSoloDesc">Quick AI match</p>
+            </button>
+            <button class="home-tile" id="homeGoSetup" type="button">
+              <h3 data-i18n="tileSetupTitle">⚙ Custom Setup</h3>
+              <p data-i18n="tileSetupDesc">5×5 or 7×7, names &amp; tokens</p>
+            </button>
+            <button class="home-tile" id="homeGoOnline" type="button" style="border-color:var(--gold);">
+              <h3 data-i18n="tileOnlineTitle">🌐 Online Room</h3>
+              <p data-i18n="tileOnlineDesc">6-letter code &amp; auto-rejoin</p>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;color:var(--gold);" data-i18n="entryRulesTitle">Entry Rules</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="thCowries">Roll</th>
+                <th>5×5 (4)</th>
+                <th>7×7 (8)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="rollRow1">Kannu (1)</td>
+                <td data-i18n="val1">1 coin</td>
+                <td data-i18n="val1">1 coin</td>
+              </tr>
+              <tr>
+                <td data-i18n="rollRow23">2 / 3</td>
+                <td data-i18n="valNone">—</td>
+                <td data-i18n="valNone">—</td>
+              </tr>
+              <tr>
+                <td data-i18n="rollRow4">Chemma (4)</td>
+                <td data-i18n="val2">2 coins</td>
+                <td data-i18n="val4">4 coins</td>
+              </tr>
+              <tr>
+                <td data-i18n="rollRow8">Ashta (8)</td>
+                <td data-i18n="val4">4 coins</td>
+                <td data-i18n="val8">8 (all)</td>
+              </tr>
+            </tbody>
+          </table>
+          <p style="font-size:0.83rem;color:var(--chalk-soft);margin-bottom:0;" data-i18n-html="homeTips">
+            • 3× same special roll (1/4/8) skips turn.<br/>
+            • Safe: X cells &amp; Center.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 1: LOCAL SETUP -->
+    <section id="screen-setup" class="screen">
+      <div class="setup-grid">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <h2 style="margin:0;color:var(--gold);" data-i18n="setupStep1">1. Mode</h2>
+            <button class="btn btn-sm" id="btnSetupToHome" data-i18n="btnBackHome">← Home</button>
+          </div>
+          <div class="mode-selector">
+            <button class="mode-btn selected" id="modeBtn5" type="button">
+              <h3 data-i18n="mode5Title">5×5 Classic</h3>
+              <p data-i18n="mode5Desc">4 coins • 1→1, 4→2, 8→4</p>
+            </button>
+            <button class="mode-btn" id="modeBtn7" type="button">
+              <h3 data-i18n="mode7Title">7×7 Grand</h3>
+              <p data-i18n="mode7Desc">8 coins • 1→1, 4→4, 8→8</p>
+            </button>
+          </div>
+
+          <h2 style="margin:14px 0 8px;color:var(--gold);" data-i18n="setupStep2">2. Players</h2>
+          <p style="font-size:0.82rem;color:var(--chalk-soft);margin-top:0;" data-i18n="setupPlayersHint">
+            2 players start opposite.
+          </p>
+          <div id="playerSetupRows"></div>
+          <div class="opp-note" id="oppNote" data-i18n="oppNoteText">⚔️ 2 Players: opposite boxes</div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+            <button class="btn btn-primary" id="btnStartMatch" style="min-height:48px;font-size:1rem;" data-i18n="btnStartLocal">▶ Start</button>
+            <button class="btn" id="btnQuick2P" data-i18n="btnQuick2P">⚔️ 2P</button>
+            <button class="btn" id="btnQuickSolo" data-i18n="btnQuickSolo">🤖 1P vs 3 Bots</button>
+          </div>
+          <p id="setupErr" style="color:#ff8a80;font-weight:700;font-size:0.85rem;margin-bottom:0;"></p>
+        </div>
+
+        <div class="card">
+          <h2 style="margin-top:0;color:var(--gold);" data-i18n="setupStep3">3. Rules</h2>
+
+          <div class="rule-toggle">
+            <div>
+              <strong data-i18n="lblSurface">Tray Surface</strong>
+              <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="lblSurfaceHint">Bounce &amp; friction</div>
+            </div>
+            <select id="optPhysicsSurface" style="width:170px;">
+              <option value="mud" selected data-i18n="surfMud">Mud (Med)</option>
+              <option value="wood" data-i18n="surfWood">Wood (Crisp)</option>
+              <option value="brass" data-i18n="surfBrass">Brass (High)</option>
+            </select>
+          </div>
+
+          <label class="rule-toggle">
+            <div>
+              <strong data-i18n="lblAutoRejoin">Auto-Rejoin</strong>
+              <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="lblAutoRejoinHint">Resume after disconnect</div>
+            </div>
+            <input type="checkbox" id="optAutoRejoin" checked />
+          </label>
+
+          <label class="rule-toggle">
+            <div>
+              <strong data-i18n="lblCaptureGate">Capture Gate</strong>
+              <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="lblCaptureGateHint">Cut once before inner lane</div>
+            </div>
+            <input type="checkbox" id="optCaptureGate" checked />
+          </label>
+          <label class="rule-toggle">
+            <div>
+              <strong data-i18n="lblExactFinish">Exact Finish</strong>
+              <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="lblExactFinishHint">Exact roll to enter center</div>
+            </div>
+            <input type="checkbox" id="optExactFinish" checked />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: ONLINE MULTIPLAYER -->
+    <section id="screen-online" class="screen">
+      <div class="setup-grid">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <h2 style="margin:0;color:var(--gold);" data-i18n="onlineTitle">🌐 Online Room</h2>
+            <button class="btn btn-sm" id="btnOnlineToHome" data-i18n="btnBackHome">← Home</button>
+          </div>
+          <div style="margin-bottom:10px;">
+            <span class="net-badge" id="netStatusBadge">⚪ Ready</span>
+          </div>
+          <p style="font-size:0.84rem;color:var(--chalk-soft);margin-top:0;" data-i18n="onlineSub">
+            Auto-saves &amp; rejoins if disconnected.
+          </p>
+
+          <div style="display:grid;grid-template-columns:1fr 44px 175px;gap:8px;align-items:center;margin-bottom:12px;">
+            <input type="text" id="netPlayerName" value="Player" maxlength="16" placeholder="Your name" data-i18n-placeholder="phYourName" aria-label="Your online name" />
+            <div class="setup-token-preview" id="netTokenPreview" style="border-color:var(--gold);"></div>
+            <select id="netPlayerToken" aria-label="Your online token"></select>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+            <button class="btn btn-primary" id="btnCreateOnlineRoom" data-i18n="btnCreateRoom">＋ Create Room</button>
+            <div style="display:flex;gap:6px;flex:1;min-width:210px;">
+              <input type="text" id="netJoinCode" placeholder="CODE (K7M9P2)" data-i18n-placeholder="phRoomCode" maxlength="6" style="text-transform:uppercase;letter-spacing:0.12em;font-weight:800;" />
+              <button class="btn" id="btnJoinOnlineRoom" data-i18n="btnJoinRoom">Join</button>
+            </div>
+          </div>
+
+          <label class="rule-toggle">
+            <div>
+              <strong data-i18n="lblAutoRejoin">Auto-Rejoin</strong>
+              <div style="font-size:0.76rem;color:var(--chalk-soft);" data-i18n="lblAutoRejoinHint">Resume after disconnect</div>
+            </div>
+            <input type="checkbox" id="netAutoRejoinOpt" checked />
+          </label>
+
+          <details style="margin-top:10px;font-size:0.82rem;color:var(--chalk-soft);">
+            <summary style="cursor:pointer;color:var(--gold);font-weight:700;" data-i18n="lblTurnSettings">⚙ Custom TURN</summary>
+            <div style="margin-top:8px;display:grid;gap:6px;">
+              <input type="text" id="customTurnUrl" placeholder="turn:host:3478" />
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <input type="text" id="customTurnUser" placeholder="Username" />
+                <input type="text" id="customTurnPass" placeholder="Password" />
+              </div>
+            </div>
+          </details>
+
+          <p id="netErr" style="color:#ff8a80;font-weight:700;font-size:0.85rem;margin-bottom:0;"></p>
+        </div>
+
+        <div class="card">
+          <h2 style="margin-top:0;color:var(--gold);" data-i18n="lobbyTitle">Lobby</h2>
+          <div id="lobbyEmpty" style="color:var(--chalk-soft);font-size:0.9rem;" data-i18n="lobbyEmpty">
+            Create a room or enter a code.
+          </div>
+
+          <div id="lobbyActive" style="display:none;">
+            <div class="room-code-box" id="lobbyRoomCode">------</div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:12px;">
+              <button class="btn btn-sm" id="btnCopyRoomCode" data-i18n="btnCopyCode">📋 Copy Code</button>
+              <button class="btn btn-sm" id="btnCopyInviteLink" data-i18n="btnCopyLink">🔗 Invite Link</button>
+            </div>
+
+            <div id="lobbyHostOpts" style="display:none;margin-bottom:10px;">
+              <div class="rule-toggle">
+                <span><strong data-i18n="lblBoardMode">Board</strong></span>
+                <select id="netBoardSize" style="width:180px;">
+                  <option value="5">5×5 (4)</option>
+                  <option value="7">7×7 (8)</option>
+                </select>
+              </div>
+              <label class="rule-toggle">
+                <span><strong data-i18n="lblFillBots">Fill empty seats with Bots</strong></span>
+                <input type="checkbox" id="netFillBots" />
+              </label>
+            </div>
+
+            <div id="lobbyRoster" style="margin-bottom:12px;"></div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" id="btnStartOnlineMatch" style="display:none;flex:1;" data-i18n="btnStartOnline">▶ Start Match</button>
+              <button class="btn btn-danger btn-sm" id="btnLeaveOnlineRoom" data-i18n="btnLeaveRoom">Leave</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: GAME BOARD -->
+    <section id="screen-game" class="screen">
+      <div class="game-layout">
+        <div class="board-stage">
+          <span class="mud-label top" id="lblTop"></span>
+          <span class="mud-label bottom" id="lblBottom"></span>
+          <span class="mud-label left" id="lblLeft"></span>
+          <span class="mud-label right" id="lblRight"></span>
+
+          <div class="home-pocket top" id="pocket-red"></div>
+          <div class="home-pocket left" id="pocket-yellow"></div>
+          <div class="home-pocket right" id="pocket-green"></div>
+          <div class="home-pocket bottom" id="pocket-blue"></div>
+
+          <div class="muggu-grid size-5" id="mugguGrid" role="grid" aria-label="Muggu Ashta Chamma Board"></div>
+        </div>
+
+        <div class="hud-stack">
+          <div class="card turn-banner">
+            <div class="turn-left">
+              <div class="turn-token-preview" id="turnTokenIcon"></div>
+              <div>
+                <div style="font-weight:800;font-size:clamp(0.96rem,1.4vw,1.12rem);" id="turnPlayerTitle">Red's Turn</div>
+                <div style="font-size:0.8rem;color:var(--chalk-soft);" id="turnSubText">Roll cowries</div>
+              </div>
+            </div>
+            <span class="streak-pill" id="streakBadge">Turn #1</span>
+          </div>
+
+          <div class="card cowrie-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:0.9rem;color:var(--gold);" data-i18n="trayTitle">Cowries</strong>
+              <span style="font-size:0.78rem;color:var(--chalk-soft);" id="modeTag">5×5 Classic</span>
+            </div>
+
+            <div class="cowrie-arena surface-mud" id="cowrieArena" title="Tap to roll" data-i18n-title="trayTitleTip" aria-live="polite"></div>
+
+            <div class="roll-banner">
+              <div class="roll-title" id="rollTitle">Ready</div>
+              <div class="roll-sub" id="rollSub">Tap tray or press Space</div>
+            </div>
+
+            <div class="action-row">
+              <button class="btn btn-primary" id="btnThrow" data-i18n="btnThrow">🐚 Throw</button>
+              <button class="btn" id="btnRelease" style="display:none;border-color:var(--gold);color:var(--gold);" data-i18n="btnRelease">✨ Enter Coins</button>
+            </div>
+          </div>
+
+          <div class="card" style="padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:0.88rem;color:var(--gold);" data-i18n="playersTitle">Players</strong>
+              <button class="btn btn-sm" id="btnBoardToHome" data-i18n="navHome">🏠 Home</button>
+            </div>
+            <div class="score-grid" id="scoreGrid"></div>
+          </div>
+
+          <div class="card" style="padding:12px;">
+            <strong style="font-size:0.86rem;color:var(--gold);display:block;margin-bottom:5px;" data-i18n="logTitle">Log</strong>
+            <div class="log-box" id="logBox"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL: LEADERBOARD -->
+  <div class="modal-backdrop" id="modalLeaderboard" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="lbTitle" data-i18n="lbTitle">🏆 Leaderboard</h2>
+        <button class="btn btn-sm" id="btnCloseLb" data-i18n="btnClose">✕ Close</button>
+      </div>
+      <div id="lbContent"></div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+        <button class="btn btn-sm btn-danger" id="btnClearLb" data-i18n="btnResetLb">🗑 Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RULES -->
+  <div class="modal-backdrop" id="modalRules" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="rulesTitle" data-i18n="rulesTitle">📜 Rules</h2>
+        <button class="btn btn-sm" id="btnCloseRules" data-i18n="btnClose">✕ Close</button>
+      </div>
+
+      <div class="rules-section" style="margin-bottom:0;">
+        <h3 data-i18n="rulesHead1">Basics</h3>
+        <ul data-i18n-html="rulesList1">
+          <li><strong>5×5:</strong> 4 coins. 1→1, 4→2, 8→4 entry.</li>
+          <li><strong>7×7:</strong> 8 coins. 1→1, 4→4, 8→8 entry.</li>
+          <li><strong>Extra turn:</strong> 1, 4, 8, or capture.</li>
+          <li><strong>3× Streak:</strong> same special roll 3× skips turn.</li>
+          <li><strong>Safe:</strong> X cells &amp; Center.</li>
+          <li><strong>Auto-Rejoin:</strong> reconnects cleanly online.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: WINNER -->
+  <div class="modal-backdrop" id="modalWinner" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+    <div class="modal" style="max-width:460px;text-align:center;">
+      <div style="font-size:3rem;">🏆</div>
+      <h2 id="winTitle" style="margin:4px 0;color:var(--gold);" data-i18n="winFallback">Winner!</h2>
+      <p id="winSub" style="color:var(--chalk-soft);margin:0 0 16px;"></p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="btnWinRestart" data-i18n="btnPlayAgain">↻ Play Again</button>
+        <button class="btn" id="btnWinLb" data-i18n="navLeaderboard">🏆 Ranks</button>
+        <button class="btn" id="btnWinHome" data-i18n="navHome">🏠 Home</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CELEBRATORY CONFETTI CANVAS -->
+  <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

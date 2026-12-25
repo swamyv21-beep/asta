@@ -1,0 +1,6 @@
+{
+  "name": "SwamiVerse Presents: అష్ట చెమ్మా (Ashta Chamma)",
+  "description": "Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and PeerJS online multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
