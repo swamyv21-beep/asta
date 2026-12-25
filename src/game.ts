@@ -240,6 +240,13 @@ export function initAshtaChamma(): void {
       btnPlayAgain: "↻ Play Again",
       btnFullscreen: "⛶ Full",
       btnExitFullscreen: "✕ Exit",
+      btnAudioSettings: "🎚 Audio",
+      btnOpenAudio: "🎚 Sound Mixer",
+      settingsTitle: "🎚 Sound Settings",
+      masterSoundTitle: "Master Sound",
+      masterSoundHint: "Mute or scale all effects",
+      sfxListTitle: "Individual Sound Effects",
+      btnResetAudio: "↻ Reset Audio",
     },
     te: {
       brandTitle: "అష్ట చెమ్మా",
@@ -342,6 +349,13 @@ export function initAshtaChamma(): void {
       btnPlayAgain: "↻ మళ్ళీ ఆడు",
       btnFullscreen: "⛶ ఫుల్",
       btnExitFullscreen: "✕ చిన్నది",
+      btnAudioSettings: "🎚 ఆడియో",
+      btnOpenAudio: "🎚 సౌండ్ మిక్సర్",
+      settingsTitle: "🎚 సౌండ్ సెట్టింగ్స్",
+      masterSoundTitle: "మాస్టర్ సౌండ్",
+      masterSoundHint: "అన్ని సౌండ్లను నియంత్రించండి",
+      sfxListTitle: "విడి సౌండ్ ఎఫెక్ట్స్",
+      btnResetAudio: "↻ రీసెట్",
     },
   } as const;
 
@@ -695,13 +709,134 @@ export function initAshtaChamma(): void {
     return [0, 1, 2, 3].map(() => (Math.random() < 0.5 ? 1 : 0));
   }
 
+  type SfxId =
+    | "click"
+    | "throwStart"
+    | "cowrieRoll"
+    | "clack"
+    | "specialRoll"
+    | "stepTouch"
+    | "release"
+    | "finish"
+    | "cut"
+    | "miss"
+    | "turnSwitch"
+    | "netJoin"
+    | "netLeave"
+    | "win";
+
+  interface SfxDef {
+    id: SfxId;
+    en: string;
+    te: string;
+    hintEn: string;
+    hintTe: string;
+  }
+
+  interface SfxPref {
+    volume: number; // 0..1
+    muted: boolean;
+  }
+
+  interface AudioPrefs {
+    masterVolume: number; // 0..1
+    masterMuted: boolean;
+    effects: Record<SfxId, SfxPref>;
+  }
+
+  const SFX_DEFS: readonly SfxDef[] = [
+    { id: "click",       en: "Click",        te: "క్లిక్",         hintEn: "Coin select & taps",     hintTe: "కాయిన్ ఎంచుకున్నప్పుడు" },
+    { id: "throwStart",  en: "Cowrie Throw", te: "గవ్వల విసురు",   hintEn: "Launch whoosh",          hintTe: "గవ్వలు వేసే శబ్దం" },
+    { id: "cowrieRoll",  en: "Cowrie Roll",  te: "గవ్వల రోల్",     hintEn: "Tray rolling friction",  hintTe: "ట్రేలో దొర్లుతున్న శబ్దం" },
+    { id: "clack",       en: "Cowrie Clack", te: "గవ్వల టక్కర్",   hintEn: "Tray bounce hits",       hintTe: "ట్రేలో తగిలే శబ్దం" },
+    { id: "specialRoll", en: "Special Roll", te: "స్పెషల్ రోల్",    hintEn: "1, 4, or 8 chime",       hintTe: "1, 4 లేదా 8 వచ్చినప్పుడు" },
+    { id: "stepTouch",   en: "Coin Step",    te: "కాయిన్ అడుగు",   hintEn: "Board hop note",         hintTe: "కాయిన్ కదిలే శబ్దం" },
+    { id: "release",     en: "Coin Entry",   te: "కాయిన్ ఎంట్రీ",   hintEn: "Entering the board",     hintTe: "బోర్డులోకి దింపినప్పుడు" },
+    { id: "finish",      en: "Center Finish",te: "భండారం",        hintEn: "Coin reaches center",    hintTe: "భండారానికి చేరినప్పుడు" },
+    { id: "cut",         en: "Capture / Cut",te: "కటింగ్",         hintEn: "Sending opponent home",  hintTe: "కాయిన్ కట్ చేసినప్పుడు" },
+    { id: "miss",        en: "Turn Skip",    te: "టర్న్ మిస్",      hintEn: "3× streak penalty",      hintTe: "3× స్ట్రీక్ మిస్" },
+    { id: "turnSwitch",  en: "Turn Switch",  te: "టర్న్ మార్పు",    hintEn: "Next player cue",        hintTe: "తదుపరి ప్లేయర్ సూచన" },
+    { id: "netJoin",     en: "Online Join",  te: "రూమ్ జాయిన్",    hintEn: "Player enters room",     hintTe: "ప్లేయర్ చేరినప్పుడు" },
+    { id: "netLeave",    en: "Online Leave", te: "రూమ్ లీవ్",      hintEn: "Player leaves room",     hintTe: "ప్లేయర్ వెళ్ళినప్పుడు" },
+    { id: "win",         en: "Victory",      te: "విజయం",          hintEn: "Match win fanfare",      hintTe: "మ్యాచ్ గెలిచినప్పుడు" },
+  ];
+
+  const AUDIO_PREFS_KEY = "swamiverse_ac_audio_v1";
+
+  function defaultAudioPrefs(): AudioPrefs {
+    const effects = {} as Record<SfxId, SfxPref>;
+    SFX_DEFS.forEach((d) => {
+      effects[d.id] = { volume: 1, muted: false };
+    });
+    return { masterVolume: 1, masterMuted: false, effects };
+  }
+
+  function clamp01(n: unknown, fallback = 1): number {
+    const v = typeof n === "number" ? n : Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.max(0, Math.min(1, v));
+  }
+
+  function loadAudioPrefs(): AudioPrefs {
+    const base = defaultAudioPrefs();
+    try {
+      const raw = localStorage.getItem(AUDIO_PREFS_KEY);
+      if (!raw) return base;
+      const parsed = JSON.parse(raw) as Partial<AudioPrefs>;
+      if (parsed && typeof parsed === "object") {
+        base.masterVolume = clamp01(parsed.masterVolume, 1);
+        base.masterMuted = Boolean(parsed.masterMuted);
+        if (parsed.effects && typeof parsed.effects === "object") {
+          SFX_DEFS.forEach((d) => {
+            const p = (parsed.effects as Record<string, Partial<SfxPref>>)[d.id];
+            if (p && typeof p === "object") {
+              base.effects[d.id] = {
+                volume: clamp01(p.volume, 1),
+                muted: Boolean(p.muted),
+              };
+            }
+          });
+        }
+      }
+    } catch {}
+    return base;
+  }
+
+  function saveAudioPrefs(prefs: AudioPrefs): void {
+    try {
+      localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(prefs));
+    } catch {}
+  }
+
   const Sound = (() => {
     let ctx: AudioContext | null = null;
-    let enabled = true;
+    let prefs: AudioPrefs = loadAudioPrefs();
+    let activeGainScale = 1;
     let lastClackAt = 0;
 
+    function effectiveScale(id: SfxId): number {
+      if (prefs.masterMuted) return 0;
+      const eff = prefs.effects[id];
+      if (!eff || eff.muted) return 0;
+      return Math.max(0, Math.min(1, prefs.masterVolume * eff.volume));
+    }
+
+    function withEffect(id: SfxId, fn: () => void, bypassMute = false): void {
+      const scale = bypassMute
+        ? Math.max(0, Math.min(1, prefs.masterVolume * (prefs.effects[id]?.volume ?? 1)))
+        : effectiveScale(id);
+      if (scale <= 0.0001) return;
+      const prev = activeGainScale;
+      activeGainScale = scale;
+      try {
+        fn();
+      } finally {
+        activeGainScale = prev;
+      }
+    }
+
     function getCtx(): AudioContext | null {
-      if (!enabled) return null;
+      if (prefs.masterMuted && activeGainScale <= 0.0001) return null;
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -718,7 +853,7 @@ export function initAshtaChamma(): void {
     }
 
     function unlock(): void {
-      if (!enabled) return;
+      if (prefs.masterMuted) return;
       getCtx();
     }
 
@@ -730,6 +865,8 @@ export function initAshtaChamma(): void {
       delay = 0,
       endFreq?: number
     ): void {
+      const finalVol = vol * activeGainScale;
+      if (finalVol <= 0.0001) return;
       const c = getCtx();
       if (!c) return;
       try {
@@ -741,7 +878,7 @@ export function initAshtaChamma(): void {
         if (endFreq !== undefined) {
           osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur);
         }
-        gain.gain.setValueAtTime(vol, t);
+        gain.gain.setValueAtTime(finalVol, t);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         osc.connect(gain);
         gain.connect(c.destination);
@@ -751,6 +888,8 @@ export function initAshtaChamma(): void {
     }
 
     function noiseBurst(dur: number, centerFreq: number, q: number, vol: number, delay = 0): void {
+      const finalVol = vol * activeGainScale;
+      if (finalVol <= 0.0001) return;
       const c = getCtx();
       if (!c) return;
       try {
@@ -768,7 +907,7 @@ export function initAshtaChamma(): void {
         filter.frequency.setValueAtTime(centerFreq, t);
         filter.Q.setValueAtTime(q, t);
         const gain = c.createGain();
-        gain.gain.setValueAtTime(vol, t);
+        gain.gain.setValueAtTime(finalVol, t);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         src.connect(filter);
         filter.connect(gain);
@@ -777,89 +916,315 @@ export function initAshtaChamma(): void {
       } catch {}
     }
 
+    // Continuous surface-tuned granular rolling loop nodes
+    let rollSrc: AudioBufferSourceNode | null = null;
+    let rollFilter: BiquadFilterNode | null = null;
+    let rollGain: GainNode | null = null;
+    let rollBuf: AudioBuffer | null = null;
+    let rollStopTimer: number | undefined;
+    let lastFlutterAt = 0;
+
+    function surfaceRollParams(surface: SurfaceKey): { baseFreq: number; spanFreq: number; q: number; maxGain: number } {
+      if (surface === "brass") return { baseFreq: 1850, spanFreq: 1350, q: 3.1, maxGain: 0.085 };
+      if (surface === "wood") return { baseFreq: 920, spanFreq: 720, q: 2.2, maxGain: 0.1 };
+      return { baseFreq: 560, spanFreq: 460, q: 1.5, maxGain: 0.115 };
+    }
+
+    function ensureRollNoiseBuffer(c: AudioContext): AudioBuffer {
+      if (rollBuf && rollBuf.sampleRate === c.sampleRate) return rollBuf;
+      const len = Math.floor(c.sampleRate * 1.4);
+      const buf = c.createBuffer(1, len, c.sampleRate);
+      const data = buf.getChannelData(0);
+      // Textured granular pink-ish noise so rolling sounds like shell ridges over a tray
+      let b0 = 0;
+      let b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.94 * b0 + w * 0.06;
+        b1 = 0.65 * b1 + w * 0.35;
+        const grain = Math.sin(i * 0.011) * 0.35 + Math.sin(i * 0.037) * 0.25 + 0.7;
+        data[i] = Math.max(-1, Math.min(1, (b0 * 2.2 + b1 * 0.65) * grain));
+      }
+      rollBuf = buf;
+      return buf;
+    }
+
+    function stopRoll(): void {
+      clearTimeout(rollStopTimer);
+      rollStopTimer = undefined;
+      if (rollGain && ctx) {
+        try {
+          const now = ctx.currentTime;
+          rollGain.gain.cancelScheduledValues(now);
+          rollGain.gain.setTargetAtTime(0.0001, now, 0.035);
+        } catch {}
+      }
+      const oldSrc = rollSrc;
+      rollSrc = null;
+      rollFilter = null;
+      rollGain = null;
+      if (oldSrc) {
+        window.setTimeout(() => {
+          try {
+            oldSrc.stop();
+            oldSrc.disconnect();
+          } catch {}
+        }, 160);
+      }
+    }
+
+    function startRoll(surface: SurfaceKey): void {
+      stopRoll();
+      const scale = effectiveScale("cowrieRoll");
+      if (scale <= 0.0001) return;
+      const c = getCtx();
+      if (!c) return;
+      try {
+        const src = c.createBufferSource();
+        src.buffer = ensureRollNoiseBuffer(c);
+        src.loop = true;
+        const filter = c.createBiquadFilter();
+        filter.type = "bandpass";
+        const p = surfaceRollParams(surface);
+        filter.frequency.setValueAtTime(p.baseFreq, c.currentTime);
+        filter.Q.setValueAtTime(p.q, c.currentTime);
+        const gain = c.createGain();
+        gain.gain.setValueAtTime(0.0001, c.currentTime);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(c.destination);
+        src.start();
+        rollSrc = src;
+        rollFilter = filter;
+        rollGain = gain;
+      } catch {}
+    }
+
+    function updateRoll(intensity: number, surface: SurfaceKey): void {
+      if (!rollGain || !rollFilter || !ctx) return;
+      const scale = effectiveScale("cowrieRoll");
+      const clamped = Math.max(0, Math.min(1, intensity));
+      const p = surfaceRollParams(surface);
+      const now = ctx.currentTime;
+      const targetGain = scale <= 0.0001 || clamped < 0.02 ? 0.0001 : p.maxGain * clamped * scale;
+      const targetFreq = p.baseFreq + p.spanFreq * clamped + Math.sin(now * 26) * 65 * clamped;
+      try {
+        rollGain.gain.setTargetAtTime(targetGain, now, 0.028);
+        rollFilter.frequency.setTargetAtTime(targetFreq, now, 0.032);
+      } catch {}
+
+      // Occasional crisp shell-ridge micro-tick while actively rolling
+      const perfNow = performance.now();
+      if (clamped > 0.25 && perfNow - lastFlutterAt > 68 + (1 - clamped) * 75) {
+        lastFlutterAt = perfNow;
+        const surfBoost = surface === "brass" ? 420 : surface === "wood" ? 160 : -40;
+        withEffect("cowrieRoll", () => {
+          noiseBurst(0.018, p.baseFreq * 1.45 + surfBoost + Math.random() * 280, 4.8, 0.028 * clamped);
+        });
+      }
+    }
+
+    function playRollPreview(): void {
+      const c = getCtx();
+      if (!c) return;
+      try {
+        const surf: SurfaceKey = state ? validSurface(state.surface) : "mud";
+        const p = surfaceRollParams(surf);
+        const now = c.currentTime;
+        const dur = 0.68;
+        const src = c.createBufferSource();
+        src.buffer = ensureRollNoiseBuffer(c);
+        const filter = c.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(p.baseFreq + p.spanFreq * 0.75, now);
+        filter.frequency.exponentialRampToValueAtTime(p.baseFreq * 0.85, now + dur);
+        filter.Q.setValueAtTime(p.q, now);
+        const gain = c.createGain();
+        const peak = Math.max(0.0002, p.maxGain * activeGainScale);
+        gain.gain.setValueAtTime(0.0002, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0002, now + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(c.destination);
+        src.start(now);
+        src.stop(now + dur + 0.02);
+        // Add two gentle shell ticks during preview
+        noiseBurst(0.022, p.baseFreq * 1.5, 4.2, 0.045, 0.14);
+        noiseBurst(0.018, p.baseFreq * 1.35, 4.6, 0.032, 0.34);
+      } catch {}
+    }
+
+    function triggerRaw(id: SfxId, arg1 = 0, arg2 = 0): void {
+      switch (id) {
+        case "click":
+          play(620, 0.04, "triangle", 0.045, 0, 480);
+          break;
+        case "throwStart":
+          noiseBurst(0.11, 1400, 1.8, 0.06, 0);
+          play(260, 0.09, "triangle", 0.045, 0, 520);
+          noiseBurst(0.06, 2200, 3.2, 0.04, 0.05);
+          break;
+        case "cowrieRoll":
+          playRollPreview();
+          break;
+        case "clack": {
+          const vol = Math.max(0.015, Math.min(0.1, arg1 * 0.085));
+          play(480 + arg2 + Math.random() * 210, 0.036, "triangle", vol, 0, 260);
+          noiseBurst(0.025, 1900 + arg2 + Math.random() * 600, 4.5, vol * 0.7);
+          break;
+        }
+        case "specialRoll": {
+          const steps = arg1 || 8;
+          if (steps === 8) {
+            [523, 659, 784, 1046].forEach((f, i) => play(f, 0.16, "triangle", 0.08, i * 0.055));
+          } else if (steps === 4) {
+            play(523, 0.11, "triangle", 0.075, 0);
+            play(659, 0.13, "triangle", 0.075, 0.065);
+            play(784, 0.16, "sine", 0.065, 0.13);
+          } else {
+            play(587, 0.1, "sine", 0.07, 0);
+            play(880, 0.14, "triangle", 0.06, 0.06);
+          }
+          break;
+        }
+        case "stepTouch": {
+          const scale = [330, 370, 415, 440, 494, 554, 587, 659];
+          const freq = scale[Math.abs(Math.floor(arg1)) % scale.length];
+          play(freq, 0.06, "sine", 0.085, 0, freq * 0.92);
+          noiseBurst(0.02, 1200, 3.0, 0.028);
+          break;
+        }
+        case "release":
+          play(440, 0.08, "sine", 0.075, 0);
+          play(554, 0.09, "triangle", 0.075, 0.055);
+          play(659, 0.12, "sine", 0.065, 0.11);
+          break;
+        case "finish":
+          [659, 784, 988, 1319].forEach((f, i) => play(f, 0.2, "triangle", 0.09, i * 0.065));
+          break;
+        case "cut":
+          noiseBurst(0.09, 900, 1.4, 0.09, 0);
+          play(520, 0.08, "sawtooth", 0.08, 0, 260);
+          play(210, 0.22, "sawtooth", 0.095, 0.07, 110);
+          break;
+        case "miss":
+          play(290, 0.13, "square", 0.055, 0, 220);
+          play(200, 0.24, "square", 0.06, 0.11, 130);
+          break;
+        case "turnSwitch":
+          play(392, 0.055, "sine", 0.035, 0, 440);
+          break;
+        case "netJoin":
+          play(523, 0.09, "sine", 0.055, 0);
+          play(698, 0.12, "triangle", 0.055, 0.07);
+          break;
+        case "netLeave":
+          play(440, 0.09, "sine", 0.05, 0);
+          play(330, 0.12, "sine", 0.045, 0.07);
+          break;
+        case "win": {
+          const melody = [
+            { f: 523.25, d: 0.14, t: 0 },
+            { f: 659.25, d: 0.14, t: 0.1 },
+            { f: 783.99, d: 0.16, t: 0.2 },
+            { f: 1046.5, d: 0.36, t: 0.32 },
+            { f: 783.99, d: 0.14, t: 0.56 },
+            { f: 1046.5, d: 0.48, t: 0.7 },
+          ];
+          melody.forEach((n) => {
+            play(n.f, n.d, "triangle", 0.11, n.t);
+            play(n.f * 1.5, n.d * 0.7, "sine", 0.035, n.t + 0.02);
+          });
+          [1568, 1760, 2093, 2349].forEach((f, i) => play(f, 0.22, "sine", 0.03, 0.35 + i * 0.09));
+          break;
+        }
+      }
+    }
+
     return {
       unlock,
+      isEnabled(): boolean {
+        return !prefs.masterMuted;
+      },
+      getPrefs(): AudioPrefs {
+        return prefs;
+      },
+      setMasterVolume(vol: number): void {
+        prefs.masterVolume = clamp01(vol, 1);
+        saveAudioPrefs(prefs);
+      },
+      setMasterMuted(muted: boolean): void {
+        prefs.masterMuted = Boolean(muted);
+        saveAudioPrefs(prefs);
+        if (!prefs.masterMuted) withEffect("click", () => play(587, 0.08, "triangle", 0.07));
+      },
+      setEffectVolume(id: SfxId, vol: number): void {
+        prefs.effects[id].volume = clamp01(vol, 1);
+        saveAudioPrefs(prefs);
+      },
+      setEffectMuted(id: SfxId, muted: boolean): void {
+        prefs.effects[id].muted = Boolean(muted);
+        saveAudioPrefs(prefs);
+      },
+      resetPrefs(): void {
+        prefs = defaultAudioPrefs();
+        saveAudioPrefs(prefs);
+        withEffect("click", () => play(587, 0.08, "triangle", 0.07));
+      },
+      preview(id: SfxId): void {
+        withEffect(id, () => triggerRaw(id, id === "clack" ? 0.7 : id === "specialRoll" ? 8 : 3, 0));
+      },
       toggle(): boolean {
-        enabled = !enabled;
-        if (enabled) play(587, 0.08, "triangle", 0.07);
-        return enabled;
+        prefs.masterMuted = !prefs.masterMuted;
+        saveAudioPrefs(prefs);
+        if (!prefs.masterMuted) withEffect("click", () => play(587, 0.08, "triangle", 0.07));
+        return !prefs.masterMuted;
       },
       click(): void {
-        play(620, 0.04, "triangle", 0.045, 0, 480);
+        withEffect("click", () => triggerRaw("click"));
       },
       throwStart(): void {
-        noiseBurst(0.11, 1400, 1.8, 0.06, 0);
-        play(260, 0.09, "triangle", 0.045, 0, 520);
-        noiseBurst(0.06, 2200, 3.2, 0.04, 0.05);
+        withEffect("throwStart", () => triggerRaw("throwStart"));
       },
+      startRoll,
+      updateRoll,
+      stopRoll,
       clack(intensity = 0.6, pitchBoost = 0): void {
         const now = performance.now();
         if (now - lastClackAt < 38) return;
         lastClackAt = now;
-        const vol = Math.max(0.015, Math.min(0.1, intensity * 0.085));
-        play(480 + pitchBoost + Math.random() * 210, 0.036, "triangle", vol, 0, 260);
-        noiseBurst(0.025, 1900 + pitchBoost + Math.random() * 600, 4.5, vol * 0.7);
+        withEffect("clack", () => triggerRaw("clack", intensity, pitchBoost));
       },
       specialRoll(steps: number): void {
-        if (steps === 8) {
-          [523, 659, 784, 1046].forEach((f, i) => play(f, 0.16, "triangle", 0.08, i * 0.055));
-        } else if (steps === 4) {
-          play(523, 0.11, "triangle", 0.075, 0);
-          play(659, 0.13, "triangle", 0.075, 0.065);
-          play(784, 0.16, "sine", 0.065, 0.13);
-        } else {
-          play(587, 0.1, "sine", 0.07, 0);
-          play(880, 0.14, "triangle", 0.06, 0.06);
-        }
+        withEffect("specialRoll", () => triggerRaw("specialRoll", steps));
       },
       stepTouch(pitch = 0): void {
-        const scale = [330, 370, 415, 440, 494, 554, 587, 659];
-        const freq = scale[pitch % scale.length];
-        play(freq, 0.06, "sine", 0.085, 0, freq * 0.92);
-        noiseBurst(0.02, 1200, 3.0, 0.028);
+        withEffect("stepTouch", () => triggerRaw("stepTouch", pitch));
       },
       release(): void {
-        play(440, 0.08, "sine", 0.075, 0);
-        play(554, 0.09, "triangle", 0.075, 0.055);
-        play(659, 0.12, "sine", 0.065, 0.11);
+        withEffect("release", () => triggerRaw("release"));
       },
       finish(): void {
-        [659, 784, 988, 1319].forEach((f, i) => play(f, 0.2, "triangle", 0.09, i * 0.065));
+        withEffect("finish", () => triggerRaw("finish"));
       },
       cut(): void {
-        noiseBurst(0.09, 900, 1.4, 0.09, 0);
-        play(520, 0.08, "sawtooth", 0.08, 0, 260);
-        play(210, 0.22, "sawtooth", 0.095, 0.07, 110);
+        withEffect("cut", () => triggerRaw("cut"));
       },
       miss(): void {
-        play(290, 0.13, "square", 0.055, 0, 220);
-        play(200, 0.24, "square", 0.06, 0.11, 130);
+        withEffect("miss", () => triggerRaw("miss"));
       },
       turnSwitch(): void {
-        play(392, 0.055, "sine", 0.035, 0, 440);
+        withEffect("turnSwitch", () => triggerRaw("turnSwitch"));
       },
       netJoin(): void {
-        play(523, 0.09, "sine", 0.055, 0);
-        play(698, 0.12, "triangle", 0.055, 0.07);
+        withEffect("netJoin", () => triggerRaw("netJoin"));
       },
       netLeave(): void {
-        play(440, 0.09, "sine", 0.05, 0);
-        play(330, 0.12, "sine", 0.045, 0.07);
+        withEffect("netLeave", () => triggerRaw("netLeave"));
       },
       win(): void {
-        const melody = [
-          { f: 523.25, d: 0.14, t: 0 },
-          { f: 659.25, d: 0.14, t: 0.1 },
-          { f: 783.99, d: 0.16, t: 0.2 },
-          { f: 1046.5, d: 0.36, t: 0.32 },
-          { f: 783.99, d: 0.14, t: 0.56 },
-          { f: 1046.5, d: 0.48, t: 0.7 },
-        ];
-        melody.forEach((n) => {
-          play(n.f, n.d, "triangle", 0.11, n.t);
-          play(n.f * 1.5, n.d * 0.7, "sine", 0.035, n.t + 0.02);
-        });
-        [1568, 1760, 2093, 2349].forEach((f, i) => play(f, 0.22, "sine", 0.03, 0.35 + i * 0.09));
+        withEffect("win", () => triggerRaw("win"));
       },
     };
   })();
@@ -1113,11 +1478,186 @@ export function initAshtaChamma(): void {
     lastOpen: boolean;
   }> = [];
 
+  /* =========================================================
+     4B. COWRIE TRAY PARTICLE DUST TRAIL
+     ========================================================= */
+  const CowrieDust = (() => {
+    interface DustParticle {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      radius: number;
+      grow: number;
+      alpha: number;
+      life: number;
+      maxLife: number;
+      color: string;
+      speck: boolean;
+    }
+
+    let canvas: HTMLCanvasElement | null = null;
+    let ctx: CanvasRenderingContext2D | null = null;
+    let particles: DustParticle[] = [];
+    let rafId = 0;
+    let lastTime = 0;
+    let width = 300;
+    let height = 112;
+
+    const prefersReduced = (): boolean =>
+      Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+    function paletteFor(surface: SurfaceKey): string[] {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      if (surface === "brass") return ["#ffe29a", "#f5c25b", "#fff5d6", "#d89f3c"];
+      if (surface === "wood") return ["#f2dec0", "#d4b07a", "#b88a50", "#faedd6"];
+      if (isDark) return ["#cbd5e1", "#94a3b8", "#e2e8f0", "#64748b"];
+      return ["#ebd5b3", "#c99f6e", "#a97848", "#f7ead4"];
+    }
+
+    function ensureCanvas(arena: HTMLElement): void {
+      let existing = arena.querySelector<HTMLCanvasElement>(".cowrie-dust-canvas");
+      if (!existing) {
+        existing = document.createElement("canvas");
+        existing.className = "cowrie-dust-canvas";
+        existing.setAttribute("aria-hidden", "true");
+        arena.prepend(existing);
+      }
+      canvas = existing;
+      ctx = canvas.getContext("2d");
+      const w = arena.clientWidth || 300;
+      const h = arena.clientHeight || 112;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
+      width = w;
+      height = h;
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function pushParticle(p: DustParticle): void {
+      if (particles.length >= 160) particles.shift();
+      particles.push(p);
+    }
+
+    function spawnTrail(cx: number, cy: number, vx: number, vy: number, surface: SurfaceKey, speedNorm: number): void {
+      if (prefersReduced()) return;
+      const pal = paletteFor(surface);
+      const count = speedNorm > 0.55 ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const backX = -vx * 0.14 + (Math.random() - 0.5) * 26;
+        const backY = -vy * 0.14 + (Math.random() - 0.5) * 22;
+        const speck = Math.random() < 0.28;
+        const maxLife = speck ? 0.34 + Math.random() * 0.22 : 0.42 + Math.random() * 0.34;
+        pushParticle({
+          x: cx + (Math.random() - 0.5) * 14,
+          y: cy + (Math.random() - 0.5) * 12,
+          vx: backX,
+          vy: backY - 4 - Math.random() * 8,
+          radius: speck ? 1 + Math.random() * 1.1 : 3.2 + Math.random() * 3.8,
+          grow: speck ? 0 : 12 + Math.random() * 10,
+          alpha: speck ? 0.65 : 0.24 + speedNorm * 0.2,
+          life: maxLife,
+          maxLife,
+          color: pal[Math.floor(Math.random() * pal.length)],
+          speck,
+        });
+      }
+    }
+
+    function spawnImpact(cx: number, cy: number, surface: SurfaceKey, intensity: number): void {
+      if (prefersReduced()) return;
+      const pal = paletteFor(surface);
+      const count = Math.min(12, Math.max(4, Math.round(4 + intensity * 7)));
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const spd = 24 + Math.random() * (54 + intensity * 46);
+        const speck = i % 3 === 0;
+        const maxLife = speck ? 0.38 + Math.random() * 0.24 : 0.46 + Math.random() * 0.34;
+        pushParticle({
+          x: cx + Math.cos(ang) * 6,
+          y: cy + Math.sin(ang) * 4,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.72 - 8,
+          radius: speck ? 1.1 + Math.random() * 1.1 : 3.8 + Math.random() * 3.8,
+          grow: speck ? 0 : 14 + Math.random() * 10,
+          alpha: speck ? 0.75 : 0.34 + intensity * 0.2,
+          life: maxLife,
+          maxLife,
+          color: pal[Math.floor(Math.random() * pal.length)],
+          speck,
+        });
+      }
+    }
+
+    function stepAndDraw(dt: number): void {
+      if (!ctx || !canvas) return;
+      ctx.clearRect(0, 0, width, height);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        const drag = Math.pow(0.08, dt);
+        p.vx *= drag;
+        p.vy *= drag;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.radius += p.grow * dt;
+        const frac = p.life / p.maxLife;
+        const alpha = p.alpha * frac * frac;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function runTail(now: number): void {
+      if (!particles.length) {
+        rafId = 0;
+        if (ctx) ctx.clearRect(0, 0, width, height);
+        return;
+      }
+      const dt = Math.min(0.04, Math.max(0.004, (now - lastTime) / 1000));
+      lastTime = now;
+      stepAndDraw(dt);
+      rafId = requestAnimationFrame(runTail);
+    }
+
+    function startTail(): void {
+      if (rafId || !particles.length) return;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(runTail);
+    }
+
+    function clear(): void {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      particles = [];
+      if (ctx) ctx.clearRect(0, 0, width, height);
+    }
+
+    function stopTail(): void {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+
+    return { ensureCanvas, spawnTrail, spawnImpact, stepAndDraw, startTail, stopTail, clear };
+  })();
+
   function ensureCowrieNodes(shells: number[] = [1, 0, 1, 0]): void {
     const arena = el("cowrieArena");
     const w = arena.clientWidth || 300;
     const spread = Math.min(54, Math.max(36, (w - 80) / 4));
     arena.innerHTML = "";
+    CowrieDust.ensureCanvas(arena);
     const normalized = shells.length === 4 ? shells : [1, 0, 1, 0];
     cowrieNodes = normalized.map((isOpen, idx) => {
       const body = document.createElement("div");
@@ -1143,17 +1683,24 @@ export function initAshtaChamma(): void {
     forcedShells: number[] | null = null
   ): void {
     cancelAnimationFrame(physicsRafId);
-    Sound.throwStart();
+    CowrieDust.stopTail();
+    const surfKey = validSurface(surfaceKey);
+    const surf = SURFACES[surfKey];
     const arena = el("cowrieArena");
-    const surf = SURFACES[validSurface(surfaceKey)];
     arena.className = `cowrie-arena ${surf.css}`;
+    CowrieDust.ensureCanvas(arena);
+    Sound.throwStart();
+    Sound.startRoll(surfKey);
 
     const W = arena.clientWidth || 300;
     const H = arena.clientHeight || 112;
+    const halfW = W / 2;
+    const halfH = H / 2;
     const r = 19;
     const rx = Math.max(40, W / 2 - r - 8);
     const ry = Math.max(20, H / 2 - r - 6);
     const GRAVITY = 1180;
+    const surfPitchBoost = surfKey === "brass" ? 260 : surfKey === "wood" ? 80 : -45;
 
     if (cowrieNodes.length !== 4) ensureCowrieNodes(forcedShells || [1, 0, 1, 0]);
 
@@ -1176,10 +1723,13 @@ export function initAshtaChamma(): void {
 
     let prevTime = performance.now();
     const startTime = prevTime;
+    const dustCooldown = [0, 0, 0, 0];
 
     function step(now: number): void {
       const dt = Math.min(0.024, Math.max(0, (now - prevTime) / 1000));
       prevTime = now;
+
+      let groundEnergy = 0;
 
       for (let i = 0; i < 4; i++) {
         const b = bodies[i];
@@ -1189,7 +1739,9 @@ export function initAshtaChamma(): void {
         if (b.z <= 0) {
           b.z = 0;
           if (Math.abs(b.vz) > 48) {
-            Sound.clack(Math.abs(b.vz) / 320, 0);
+            const impactNorm = Math.min(1, Math.abs(b.vz) / 320);
+            Sound.clack(impactNorm, surfPitchBoost);
+            CowrieDust.spawnImpact(halfW + b.x, halfH + b.y + 8, surfKey, impactNorm);
             b.vz = -b.vz * surf.restitution;
             b.vx *= 0.88;
             b.vy *= 0.88;
@@ -1213,6 +1765,15 @@ export function initAshtaChamma(): void {
           b.vy *= f;
           b.omega *= f;
           b.flipSpeed *= 0.72;
+          const spd = Math.hypot(b.vx, b.vy);
+          if (spd > 14) {
+            groundEnergy += Math.min(1, spd / 250);
+            dustCooldown[i] -= dt;
+            if (spd > 28 && dustCooldown[i] <= 0) {
+              dustCooldown[i] = spd > 150 ? 0.024 : 0.042;
+              CowrieDust.spawnTrail(halfW + b.x, halfH + b.y + 7, b.vx, b.vy, surfKey, Math.min(1, spd / 260));
+            }
+          }
           if (Math.abs(b.vx) < 6 && Math.abs(b.vy) < 6) {
             b.vx = 0;
             b.vy = 0;
@@ -1238,7 +1799,10 @@ export function initAshtaChamma(): void {
             b.vy -= (1 + surf.wallRestitution) * vn * ny;
             b.omega += (b.vx * ny - b.vy * nx) * 0.85;
             b.flipPhase += (Math.random() - 0.5) * 0.45;
-            Sound.clack(vn / 300, 120);
+            Sound.clack(vn / 300, 120 + surfPitchBoost);
+            if (vn > 40) {
+              CowrieDust.spawnImpact(halfW + b.x + nx * 10, halfH + b.y + ny * 8, surfKey, Math.min(0.85, vn / 280));
+            }
           }
         }
       }
@@ -1271,11 +1835,22 @@ export function initAshtaChamma(): void {
               b.omega -= imp * 1.4;
               a.flipPhase += (Math.random() - 0.5) * 0.5;
               b.flipPhase += (Math.random() - 0.5) * 0.5;
-              Sound.clack(Math.abs(velAlongNormal) / 280, 260);
+              Sound.clack(Math.abs(velAlongNormal) / 280, 260 + surfPitchBoost);
+              if (Math.abs(velAlongNormal) > 55) {
+                CowrieDust.spawnImpact(
+                  halfW + (a.x + b.x) * 0.5,
+                  halfH + (a.y + b.y) * 0.5 + 4,
+                  surfKey,
+                  Math.min(0.6, Math.abs(velAlongNormal) / 320)
+                );
+              }
             }
           }
         }
       }
+
+      Sound.updateRoll(Math.min(1, groundEnergy / 2.2), surfKey);
+      CowrieDust.stepAndDraw(dt);
 
       let allRested = true;
       for (let i = 0; i < 4; i++) {
@@ -1303,6 +1878,8 @@ export function initAshtaChamma(): void {
       }
 
       if (allRested || now - startTime > 1650) {
+        Sound.stopRoll();
+        CowrieDust.startTail();
         const shells = bodies.map((b, i) => {
           const node = cowrieNodes[i];
           const finalOpen = forcedShells ? forcedShells[i] === 1 : node.lastOpen;
@@ -1415,6 +1992,8 @@ export function initAshtaChamma(): void {
     animTimer = undefined;
     cancelAnimationFrame(physicsRafId);
     cancelAnimationFrame(hopRafId);
+    Sound.stopRoll();
+    CowrieDust.clear();
     physicsRafId = 0;
     hopRafId = 0;
     isAnimating = false;
@@ -3626,6 +4205,17 @@ export function initAshtaChamma(): void {
         : p.name;
     }
 
+    const isLocalPlayerTurn =
+      state.phase !== "ended" &&
+      p.mode === "human" &&
+      (state.mode !== "online" || p.id === Net.mySeatId);
+    const cowrieBox = el("cowrieBox");
+    const wasHidden = cowrieBox.style.display === "none";
+    cowrieBox.style.display = isLocalPlayerTurn ? "" : "none";
+    if (isLocalPlayerTurn && wasHidden) {
+      requestAnimationFrame(() => CowrieDust.ensureCanvas(el("cowrieArena")));
+    }
+
     el<HTMLButtonElement>("btnThrow").disabled = !(state.phase === "await_throw" && humanCanAct);
     const relBtn = el("btnRelease");
     if (state.phase === "await_move" && humanCanAct && legal.canRelease > 0) {
@@ -3642,7 +4232,7 @@ export function initAshtaChamma(): void {
       const w = cell.querySelector(".cell-tokens");
       if (w) {
         w.innerHTML = "";
-        w.classList.remove("crowded", "crowded-8");
+        w.classList.remove("pair", "crowded", "crowded-8", "crowded-many");
       }
     });
 
@@ -3696,8 +4286,10 @@ export function initAshtaChamma(): void {
       if (!cell) return;
       const wrap = cell.querySelector(".cell-tokens");
       if (!wrap) return;
-      if (coins.length >= 5) wrap.classList.add("crowded-8");
+      if (coins.length >= 10) wrap.classList.add("crowded-many");
+      else if (coins.length >= 5) wrap.classList.add("crowded-8");
       else if (coins.length >= 3) wrap.classList.add("crowded");
+      else if (coins.length === 2) wrap.classList.add("pair");
 
       coins.forEach((coin) => {
         const owner = state!.players[coin.playerId];
@@ -4133,10 +4725,137 @@ export function initAshtaChamma(): void {
     if (e.target === el("modalRules")) el("modalRules").classList.remove("open");
   });
 
-  el("btnSound").addEventListener("click", () => {
-    const on = Sound.toggle();
+  function syncSoundButtons(): void {
+    const on = Sound.isEnabled();
     el("btnSound").textContent = on ? "🔊 ON" : "🔇 OFF";
+    el("btnSound").setAttribute("aria-pressed", String(!on));
+    const masterBtn = document.getElementById("btnMasterMute");
+    if (masterBtn) {
+      masterBtn.textContent = on ? "🔊 ON" : "🔇 OFF";
+      masterBtn.setAttribute("aria-pressed", String(!on));
+    }
+    const masterSlider = document.getElementById("masterVolumeSlider") as HTMLInputElement | null;
+    const masterPct = document.getElementById("masterVolumePct");
+    const mVol = Math.round(Sound.getPrefs().masterVolume * 100);
+    if (masterSlider) {
+      masterSlider.value = String(mVol);
+      masterSlider.style.setProperty("--pct", `${mVol}%`);
+      masterSlider.disabled = !on;
+    }
+    if (masterPct) masterPct.textContent = `${mVol}%`;
+  }
+
+  function renderAudioSettings(): void {
+    syncSoundButtons();
+    const list = document.getElementById("audioSfxList");
+    if (!list) return;
+    const prefs = Sound.getPrefs();
+    list.innerHTML = "";
+    SFX_DEFS.forEach((def) => {
+      const ep = prefs.effects[def.id];
+      const pct = Math.round(ep.volume * 100);
+      const effMuted = ep.muted || prefs.masterMuted;
+
+      const row = document.createElement("div");
+      row.className = `audio-sfx-row${effMuted ? " is-muted" : ""}`;
+
+      const labelWrap = document.createElement("div");
+      labelWrap.className = "audio-sfx-label";
+      const title = document.createElement("strong");
+      title.textContent = t(def.en, def.te);
+      const hint = document.createElement("span");
+      hint.textContent = t(def.hintEn, def.hintTe);
+      labelWrap.append(title, hint);
+
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.className = "audio-range audio-sfx-slider";
+      slider.min = "0";
+      slider.max = "100";
+      slider.step = "1";
+      slider.value = String(pct);
+      slider.style.setProperty("--pct", `${pct}%`);
+      slider.disabled = effMuted;
+      slider.setAttribute("aria-label", `${t(def.en, def.te)} ${t("volume", "వాల్యూమ్")}`);
+
+      const pctEl = document.createElement("span");
+      pctEl.className = "audio-pct audio-sfx-pct";
+      pctEl.textContent = `${pct}%`;
+
+      const testBtn = document.createElement("button");
+      testBtn.type = "button";
+      testBtn.className = "btn btn-sm audio-icon-btn audio-sfx-test";
+      testBtn.textContent = "▶";
+      testBtn.title = t("Test sound", "సౌండ్ విను");
+      testBtn.setAttribute("aria-label", `${t("Test", "విను")} ${t(def.en, def.te)}`);
+      testBtn.disabled = effMuted || pct === 0;
+
+      const muteBtn = document.createElement("button");
+      muteBtn.type = "button";
+      muteBtn.className = "btn btn-sm audio-icon-btn audio-sfx-mute";
+      muteBtn.textContent = ep.muted ? "🔇" : "🔊";
+      muteBtn.title = ep.muted ? t("Unmute", "అన్‌మ్యూట్") : t("Mute", "మ్యూట్");
+      muteBtn.setAttribute("aria-label", `${ep.muted ? t("Unmute", "అన్‌మ్యూట్") : t("Mute", "మ్యూట్")} ${t(def.en, def.te)}`);
+      muteBtn.setAttribute("aria-pressed", String(ep.muted));
+
+      slider.addEventListener("input", () => {
+        const v = Number(slider.value);
+        Sound.setEffectVolume(def.id, v / 100);
+        slider.style.setProperty("--pct", `${v}%`);
+        pctEl.textContent = `${v}%`;
+        testBtn.disabled = ep.muted || prefs.masterMuted || v === 0;
+      });
+      slider.addEventListener("change", () => {
+        if (!prefs.masterMuted && !prefs.effects[def.id].muted) Sound.preview(def.id);
+      });
+
+      testBtn.addEventListener("click", () => Sound.preview(def.id));
+      muteBtn.addEventListener("click", () => {
+        const nextMuted = !Sound.getPrefs().effects[def.id].muted;
+        Sound.setEffectMuted(def.id, nextMuted);
+        renderAudioSettings();
+      });
+
+      row.append(labelWrap, slider, pctEl, testBtn, muteBtn);
+      list.appendChild(row);
+    });
+  }
+
+  function openAudioSettings(): void {
+    renderAudioSettings();
+    el("modalSettings").classList.add("open");
+  }
+
+  el("btnSound").addEventListener("click", () => {
+    Sound.toggle();
+    syncSoundButtons();
+    if (el("modalSettings").classList.contains("open")) renderAudioSettings();
   });
+
+  el("btnAudioSettings").addEventListener("click", openAudioSettings);
+  el("btnSetupAudio").addEventListener("click", openAudioSettings);
+  el("btnCloseSettings").addEventListener("click", () => el("modalSettings").classList.remove("open"));
+  el("modalSettings").addEventListener("click", (e) => {
+    if (e.target === el("modalSettings")) el("modalSettings").classList.remove("open");
+  });
+
+  el("btnMasterMute").addEventListener("click", () => {
+    Sound.toggle();
+    renderAudioSettings();
+  });
+
+  el<HTMLInputElement>("masterVolumeSlider").addEventListener("input", (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    Sound.setMasterVolume(v / 100);
+    syncSoundButtons();
+  });
+
+  el("btnResetAudio").addEventListener("click", () => {
+    Sound.resetPrefs();
+    renderAudioSettings();
+  });
+
+  syncSoundButtons();
 
   const btnFullscreen = document.getElementById("btnFullscreen");
   const getFullscreenEl = (): Element | null =>
@@ -4247,6 +4966,7 @@ export function initAshtaChamma(): void {
     });
     if (state) renderGame();
     if (el("modalLeaderboard").classList.contains("open")) renderLeaderboard();
+    if (el("modalSettings").classList.contains("open")) renderAudioSettings();
     restartConfirm.refresh();
     clearLbConfirm.refresh();
     updateFullscreenBtn();
@@ -4313,7 +5033,7 @@ export function initAshtaChamma(): void {
 
   /* TV Remote / Smart TV D-Pad Spatial Navigation & Keyboard Accessibility */
   function getActiveFocusRoot(): HTMLElement {
-    const modalIds = ["modalWinner", "modalLeaderboard", "modalRules"];
+    const modalIds = ["modalWinner", "modalSettings", "modalLeaderboard", "modalRules"];
     for (const id of modalIds) {
       const m = document.getElementById(id);
       if (m && m.classList.contains("open")) return m;
@@ -4412,11 +5132,10 @@ export function initAshtaChamma(): void {
   document.addEventListener("keydown", (e) => {
     const active = document.activeElement as HTMLElement | null;
     const tag = active?.tagName || "";
+    const inputType = tag === "INPUT" ? ((active as HTMLInputElement).type || "").toLowerCase() : "";
+    const isRangeInput = tag === "INPUT" && inputType === "range";
     const isTextInput =
-      tag === "INPUT" &&
-      !["checkbox", "radio", "button", "submit"].includes(
-        ((active as HTMLInputElement).type || "").toLowerCase()
-      );
+      tag === "INPUT" && !["checkbox", "radio", "button", "submit", "range"].includes(inputType);
     const isEditable = isTextInput || tag === "TEXTAREA";
 
     // Handle Back / Escape (also supports Smart TV remote Back keys)
@@ -4426,6 +5145,11 @@ export function initAshtaChamma(): void {
       e.key === "BrowserBack" ||
       (e.key === "Backspace" && !isEditable)
     ) {
+      if (el("modalSettings").classList.contains("open")) {
+        e.preventDefault();
+        el("modalSettings").classList.remove("open");
+        return;
+      }
       if (el("modalLeaderboard").classList.contains("open")) {
         e.preventDefault();
         el("modalLeaderboard").classList.remove("open");
@@ -4475,6 +5199,7 @@ export function initAshtaChamma(): void {
     ) {
       if (isEditable) return;
       if (tag === "SELECT" && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
+      if (isRangeInput && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const dir =
         e.key === "ArrowUp"
           ? "up"

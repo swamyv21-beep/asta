@@ -559,16 +559,16 @@
       border: 1px solid var(--chalk-dim);
     }
 
-    /* Game Workspace */
+    /* Game Workspace: 3/4 Game Board, 1/4 Cowries & HUD */
     .game-layout {
       display: grid;
-      grid-template-columns: minmax(320px, min(78dvh, 700px)) minmax(300px, 440px);
-      gap: clamp(12px, 2vw, 24px);
+      grid-template-columns: minmax(0, 3fr) minmax(240px, 1fr);
+      gap: clamp(12px, 1.8vw, 22px);
       align-items: start;
-      justify-content: center;
+      width: 100%;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 760px) {
       .game-layout {
         grid-template-columns: 1fr;
         max-width: 680px;
@@ -577,6 +577,9 @@
     }
 
     .board-stage {
+      width: 100%;
+      max-width: min(100%, 84dvh);
+      justify-self: center;
       background: var(--board-stage-bg);
       border: 3px solid var(--chalk);
       border-radius: 20px;
@@ -655,11 +658,14 @@
       box-shadow: 0 0 12px rgba(0, 0, 0, 0.45);
     }
 
-    .muggu-grid.size-5 { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
-    .muggu-grid.size-7 { grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(7, 1fr); }
+    .muggu-grid.size-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); }
+    .muggu-grid.size-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(7, minmax(0, 1fr)); }
 
     .cell {
       position: relative;
+      min-width: 0;
+      min-height: 0;
+      aspect-ratio: 1 / 1;
       border: 1.5px solid rgba(251, 247, 236, 0.82);
       box-shadow: inset 0 0 0 1px rgba(251, 247, 236, 0.12);
       display: flex;
@@ -782,15 +788,22 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
+      align-content: center;
       justify-content: center;
       gap: 2px;
       width: 100%;
       height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .token {
       width: clamp(24px, 4.8vw, 40px);
       height: clamp(24px, 4.8vw, 40px);
+      min-width: 0;
+      min-height: 0;
+      flex: 0 0 auto;
       padding: 0;
       border-radius: 50%;
       border: 2.5px solid #fff;
@@ -802,22 +815,65 @@
       will-change: transform;
     }
 
-    .muggu-grid.size-7 .token {
-      width: clamp(19px, 3.8vw, 32px);
-      height: clamp(19px, 3.8vw, 32px);
+    /* Inside board cells, scale tokens strictly relative to the fixed square cell
+       so stacking any number of coins never changes the cell ("gadi") size. */
+    .cell-tokens .token {
+      width: 72%;
+      height: auto;
+      max-width: 48px;
+      max-height: 76%;
+      aspect-ratio: 1 / 1;
+      border-width: 2.2px;
+    }
+
+    .muggu-grid.size-7 .cell-tokens:not(.pair):not(.crowded):not(.crowded-8):not(.crowded-many) .token {
+      width: 76%;
+      max-width: 38px;
+      max-height: 80%;
+      border-width: 2px;
+    }
+
+    .cell-tokens.pair .token {
+      width: 45%;
+      max-width: 45%;
+      max-height: 55%;
+      border-width: 1.9px;
+    }
+
+    .cell-tokens.crowded {
+      gap: 1.5px;
     }
 
     .cell-tokens.crowded .token {
-      width: clamp(14px, 2.4vw, 22px);
-      height: clamp(14px, 2.4vw, 22px);
-      border-width: 1.8px;
+      width: 43%;
+      max-width: 43%;
+      max-height: 43%;
+      border-width: 1.7px;
+    }
+
+    .cell-tokens.crowded-8 {
+      gap: 1px;
     }
 
     .cell-tokens.crowded-8 .token {
-      width: clamp(12px, 1.9vw, 17px);
-      height: clamp(12px, 1.9vw, 17px);
-      border-width: 1.5px;
+      width: 30%;
+      max-width: 30%;
+      max-height: 30%;
+      border-width: 1.4px;
     }
+
+    .cell-tokens.crowded-many {
+      gap: 1px;
+    }
+
+    .cell-tokens.crowded-many .token {
+      width: 22%;
+      max-width: 22%;
+      max-height: 22%;
+      border-width: 1.2px;
+    }
+
+    .cell-tokens.crowded-many .token-num { display: none; }
 
     .home-pocket .token {
       width: 24px;
@@ -951,6 +1007,15 @@
     .cowrie-arena.surface-brass { background: radial-gradient(circle, #a87b2b, #52380c); border-color: #ffe08a; }
     [data-theme="dark"] .cowrie-arena.surface-mud { background: radial-gradient(circle, #28303e, #11161f); }
 
+    .cowrie-dust-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
     .cowrie-body {
       position: absolute;
       left: 50%;
@@ -961,6 +1026,7 @@
       margin-top: -25px;
       pointer-events: none;
       will-change: transform;
+      z-index: 1;
     }
 
     .cowrie-shadow {
@@ -1003,9 +1069,13 @@
       justify-content: center;
     }
 
+    .hud-stack {
+      min-width: 0;
+    }
+
     .action-row .btn-primary {
-      flex: 1;
-      min-width: 170px;
+      flex: 1 1 120px;
+      min-width: 0;
       min-height: 48px;
       font-size: 1rem;
     }
@@ -1361,7 +1431,7 @@
     /* Landscape phones: keep board & HUD readable side-by-side */
     @media (max-height: 540px) and (orientation: landscape) and (min-width: 600px) {
       .game-layout {
-        grid-template-columns: minmax(260px, 84dvh) minmax(240px, 1fr);
+        grid-template-columns: minmax(0, 3fr) minmax(210px, 1fr);
         gap: 12px;
       }
       .topbar {
@@ -1421,8 +1491,8 @@
       .home-tile p  { font-size: 0.98rem; }
 
       .game-layout {
-        grid-template-columns: minmax(520px, min(80dvh, 840px)) minmax(380px, 520px);
-        gap: 30px;
+        grid-template-columns: minmax(0, 3fr) minmax(300px, 1fr);
+        gap: 28px;
       }
 
       .board-stage {
@@ -1440,14 +1510,12 @@
         height: 30px;
       }
 
-      .token {
-        width: clamp(36px, 3.6vw, 54px);
-        height: clamp(36px, 3.6vw, 54px);
+      .cell-tokens:not(.pair):not(.crowded):not(.crowded-8):not(.crowded-many) .token {
+        max-width: 60px;
       }
 
-      .muggu-grid.size-7 .token {
-        width: clamp(28px, 2.8vw, 44px);
-        height: clamp(28px, 2.8vw, 44px);
+      .muggu-grid.size-7 .cell-tokens:not(.pair):not(.crowded):not(.crowded-8):not(.crowded-many) .token {
+        max-width: 48px;
       }
 
       .cowrie-arena {
@@ -1476,6 +1544,180 @@
         outline-offset: 4px;
         box-shadow: 0 0 0 8px rgba(245, 194, 91, 0.28), 0 0 26px rgba(245, 194, 91, 0.5);
       }
+    }
+
+    /* Audio Settings / Mixer */
+    .audio-master-box {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px 12px;
+      align-items: center;
+      padding: 12px 14px;
+      border-radius: 13px;
+      border: 1.5px solid var(--gold);
+      background: rgba(245, 194, 91, 0.1);
+      margin-bottom: 14px;
+    }
+
+    .audio-master-slider-row {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .audio-sfx-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .audio-sfx-row {
+      display: grid;
+      grid-template-columns: minmax(125px, 1.1fr) minmax(110px, 1.3fr) 44px auto auto;
+      gap: 8px 10px;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--chalk-dim);
+      background: rgba(255, 248, 232, 0.05);
+      transition: opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .audio-sfx-row.is-muted {
+      opacity: 0.62;
+    }
+
+    .audio-sfx-label {
+      min-width: 0;
+    }
+
+    .audio-sfx-label strong {
+      display: block;
+      font-size: 0.88rem;
+      line-height: 1.25;
+      color: var(--chalk);
+    }
+
+    .audio-sfx-label span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--chalk-soft);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .audio-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 28px;
+      background: transparent;
+      cursor: pointer;
+      touch-action: pan-y;
+    }
+
+    .audio-range:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 2px;
+      border-radius: 999px;
+    }
+
+    .audio-range::-webkit-slider-runnable-track {
+      height: 7px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        var(--gold) 0%,
+        var(--gold) var(--pct, 100%),
+        rgba(251, 247, 236, 0.22) var(--pct, 100%),
+        rgba(251, 247, 236, 0.22) 100%
+      );
+    }
+
+    .audio-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      margin-top: -6.5px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #ffe29a, #c8871d);
+      border: 2px solid #291608;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .audio-range::-moz-range-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(251, 247, 236, 0.22);
+    }
+
+    .audio-range::-moz-range-progress {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--gold);
+    }
+
+    .audio-range::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #ffe29a, #c8871d);
+      border: 2px solid #291608;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .audio-range:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .audio-pct {
+      font-size: 0.8rem;
+      font-weight: 800;
+      text-align: right;
+      color: var(--gold);
+      font-variant-numeric: tabular-nums;
+      min-width: 38px;
+    }
+
+    .audio-icon-btn {
+      min-width: 40px;
+      min-height: 36px;
+      padding: 4px 9px;
+    }
+
+    .audio-icon-btn[aria-pressed="true"] {
+      background: rgba(229, 57, 53, 0.24);
+      border-color: rgba(229, 57, 53, 0.65);
+      color: #ffcdd2;
+    }
+
+    @media (max-width: 600px) {
+      .audio-sfx-row {
+        grid-template-columns: 1fr auto auto;
+        grid-template-areas:
+          "label test mute"
+          "slider slider pct";
+      }
+      .audio-sfx-label  { grid-area: label; }
+      .audio-sfx-test   { grid-area: test; }
+      .audio-sfx-mute   { grid-area: mute; }
+      .audio-sfx-slider { grid-area: slider; }
+      .audio-sfx-pct    { grid-area: pct; }
+      .audio-icon-btn   { min-width: 44px; min-height: 44px; }
+      .audio-range::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -8.5px; }
+    }
+
+    @media (min-width: 1600px) {
+      .audio-sfx-row {
+        padding: 12px 16px;
+        gap: 10px 14px;
+      }
+      .audio-sfx-label strong { font-size: 1rem; }
+      .audio-sfx-label span   { font-size: 0.82rem; }
+      .audio-icon-btn { min-width: 48px; min-height: 44px; }
     }
 
     /* Respect reduced motion preferences */
@@ -1547,6 +1789,7 @@
         <button class="btn btn-sm" id="btnLang" title="Switch language">తెలుగు</button>
         <button class="btn btn-sm" id="btnTheme" title="Toggle theme">🌙 Dark</button>
         <button class="btn btn-sm" id="btnSound">🔊 ON</button>
+        <button class="btn btn-sm" id="btnAudioSettings" data-i18n="btnAudioSettings" title="Sound settings">🎚 Audio</button>
         <button class="btn btn-sm" id="btnFullscreen" style="display:none;" title="Fullscreen">⛶ Full</button>
         <button class="btn btn-sm btn-primary" id="btnRestart" style="display:none;" data-i18n="navRestart">↻ Restart</button>
       </div>
@@ -1722,6 +1965,14 @@
             </div>
             <input type="checkbox" id="optExactFinish" checked />
           </label>
+
+          <div class="rule-toggle" style="margin-top:10px;margin-bottom:0;">
+            <div>
+              <strong data-i18n="settingsTitle">🎚 Sound Settings</strong>
+              <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="masterSoundHint">Mute or scale all effects</div>
+            </div>
+            <button class="btn btn-sm" id="btnSetupAudio" type="button" data-i18n="btnOpenAudio">🎚 Sound Mixer</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1844,7 +2095,7 @@
             <span class="streak-pill" id="streakBadge">Turn #1</span>
           </div>
 
-          <div class="card cowrie-box">
+          <div class="card cowrie-box" id="cowrieBox">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="font-size:0.9rem;color:var(--gold);" data-i18n="trayTitle">Cowries</strong>
               <span style="font-size:0.78rem;color:var(--chalk-soft);" id="modeTag">5×5 Classic</span>
@@ -1912,6 +2163,35 @@
           <li><strong>Safe:</strong> X cells &amp; Center.</li>
           <li><strong>Auto-Rejoin:</strong> reconnects cleanly online.</li>
         </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SOUND SETTINGS -->
+  <div class="modal-backdrop" id="modalSettings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="settingsTitle" data-i18n="settingsTitle">🎚 Sound Settings</h2>
+        <button class="btn btn-sm" id="btnCloseSettings" data-i18n="btnClose">✕ Close</button>
+      </div>
+
+      <div class="audio-master-box">
+        <div>
+          <strong style="color:var(--gold);font-size:0.96rem;" data-i18n="masterSoundTitle">Master Sound</strong>
+          <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="masterSoundHint">Mute or scale all effects</div>
+        </div>
+        <button class="btn btn-sm audio-icon-btn" id="btnMasterMute" type="button" aria-pressed="false">🔊 ON</button>
+        <div class="audio-master-slider-row">
+          <input type="range" id="masterVolumeSlider" class="audio-range" min="0" max="100" step="1" value="100" aria-label="Master volume" />
+          <span class="audio-pct" id="masterVolumePct">100%</span>
+        </div>
+      </div>
+
+      <strong style="display:block;font-size:0.86rem;color:var(--gold);margin-bottom:8px;" data-i18n="sfxListTitle">Individual Sound Effects</strong>
+      <div class="audio-sfx-list" id="audioSfxList"></div>
+
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-danger" id="btnResetAudio" type="button" data-i18n="btnResetAudio">↻ Reset Audio</button>
       </div>
     </div>
   </div>
