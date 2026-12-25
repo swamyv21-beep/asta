@@ -2,12 +2,15 @@
 <html lang="en" data-theme="mud">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SwamiVerse Presents: అష్ట చెమ్మా (Ashta Chamma)</title>
-  <meta name="description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and PeerJS online multiplayer." />
+  <meta name="description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and real-time online multiplayer." />
   <meta property="og:title" content="SwamiVerse Presents: అష్ట చెమ్మా (Ashta Chamma)" />
-  <meta property="og:description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and PeerJS online multiplayer." />
+  <meta property="og:description" content="Traditional 5x5 and 7x7 Ashta Chamma board game with physics cowries, local/bot modes, dark/mud themes, auto-save, and real-time online multiplayer." />
   <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#382012" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="twitter:card" content="summary_large_image" />
   <style>
     :root,
@@ -75,9 +78,16 @@
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
+    html {
+      overflow-x: clip;
+      scrollbar-gutter: stable;
+      -webkit-text-size-adjust: 100%;
+    }
+
     :focus-visible {
-      outline: 3px solid var(--gold);
+      outline: 3.5px solid var(--gold);
       outline-offset: 3px;
+      box-shadow: 0 0 0 6px rgba(245, 194, 91, 0.24), 0 0 18px rgba(245, 194, 91, 0.35);
     }
 
     body {
@@ -85,17 +95,34 @@
       font-family: "Noto Sans Telugu", "Segoe UI", system-ui, -apple-system, sans-serif;
       color: var(--chalk);
       min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: clip;
       background-color: var(--bg-base);
       background-image: var(--bg-gradient);
       transition: background 0.25s ease, color 0.2s ease;
     }
 
+    button, input, select, summary, .home-pocket, .cell, .cowrie-arena, .brand {
+      touch-action: manipulation;
+    }
+
     button, input, select { font: inherit; color: inherit; }
 
+    /* Subtle themed scrollbars */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(245, 194, 91, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(245, 194, 91, 0.58); }
+
     .app-shell {
-      max-width: 1440px;
+      width: 100%;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: clamp(8px, 1.5vw, 20px);
+      padding:
+        max(8px, env(safe-area-inset-top))
+        max(clamp(8px, 1.5vw, 22px), env(safe-area-inset-right))
+        max(clamp(12px, 2vw, 26px), env(safe-area-inset-bottom))
+        max(clamp(8px, 1.5vw, 22px), env(safe-area-inset-left));
     }
 
     /* Header */
@@ -175,8 +202,10 @@
       color: var(--chalk);
       font-weight: 700;
       font-size: clamp(0.78rem, 1.05vw, 0.92rem);
+      flex-shrink: 0;
+      white-space: nowrap;
       cursor: pointer;
-      transition: transform 0.12s ease, background 0.15s ease;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
     }
 
     .btn:hover:not(:disabled) {
@@ -357,7 +386,7 @@
 
     .player-setup-row {
       display: grid;
-      grid-template-columns: 88px 1fr 44px 165px 96px;
+      grid-template-columns: 88px 1fr 44px 165px 104px;
       gap: 8px;
       align-items: center;
       padding: 10px;
@@ -368,7 +397,27 @@
     }
 
     @media (max-width: 720px) {
-      .player-setup-row { grid-template-columns: 1fr 44px; }
+      .player-setup-row {
+        grid-template-columns: 44px 1fr 1fr;
+        grid-template-areas:
+          "tag tag mode"
+          "preview name token";
+      }
+      .player-setup-row .p-color-tag { grid-area: tag; }
+      .player-setup-row .setup-mode { grid-area: mode; }
+      .player-setup-row .setup-token-preview { grid-area: preview; }
+      .player-setup-row .setup-name { grid-area: name; }
+      .player-setup-row .setup-token { grid-area: token; }
+    }
+
+    @media (max-width: 440px) {
+      .player-setup-row {
+        grid-template-columns: 44px 1fr;
+        grid-template-areas:
+          "tag mode"
+          "name name"
+          "preview token";
+      }
     }
 
     .p-color-tag {
@@ -448,17 +497,54 @@
     }
 
     .room-code-box {
-      font-size: 2rem;
+      font-size: clamp(1.5rem, 5vw, 2.2rem);
       font-weight: 900;
-      letter-spacing: 0.22em;
+      letter-spacing: 0.2em;
+      font-variant-numeric: tabular-nums;
       text-align: center;
-      padding: 14px;
+      padding: 14px 10px;
       border-radius: 14px;
       background: rgba(245, 194, 91, 0.14);
       border: 2px dashed var(--gold);
       color: var(--gold);
       margin: 10px 0;
       user-select: all;
+      overflow-wrap: anywhere;
+    }
+
+    .net-player-row {
+      display: grid;
+      grid-template-columns: 1fr 44px 175px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .net-join-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .net-join-group {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      min-width: 210px;
+    }
+
+    .inline-select {
+      width: 175px;
+      max-width: 55%;
+      flex-shrink: 0;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
     }
 
     .net-badge {
@@ -476,14 +562,18 @@
     /* Game Workspace */
     .game-layout {
       display: grid;
-      grid-template-columns: minmax(300px, min(78vh, 680px)) minmax(300px, 1fr);
-      gap: clamp(12px, 2vw, 22px);
+      grid-template-columns: minmax(320px, min(78dvh, 700px)) minmax(300px, 440px);
+      gap: clamp(12px, 2vw, 24px);
       align-items: start;
       justify-content: center;
     }
 
     @media (max-width: 960px) {
-      .game-layout { grid-template-columns: 1fr; }
+      .game-layout {
+        grid-template-columns: 1fr;
+        max-width: 680px;
+        margin: 0 auto;
+      }
     }
 
     .board-stage {
@@ -1055,6 +1145,348 @@
       margin: 0;
       padding-left: 18px;
     }
+
+    /* Tabular numerals for scores, turn counters & codes */
+    .streak-pill,
+    .score-head,
+    .score-meta,
+    .token-num,
+    table.data-table {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .log-box {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .modal-backdrop {
+      padding:
+        max(12px, env(safe-area-inset-top))
+        max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom))
+        max(12px, env(safe-area-inset-left));
+    }
+
+    .modal {
+      max-height: 88dvh;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* Highlight interactive board items clearly on keyboard / TV remote focus */
+    .token.selectable:focus-visible,
+    .cell.legal-dest:focus-visible,
+    .home-pocket.can-release:focus-visible,
+    .cowrie-arena:focus-visible,
+    .home-tile:focus-visible,
+    .mode-btn:focus-visible {
+      outline: 4px solid var(--gold);
+      outline-offset: 2px;
+      z-index: 12;
+      box-shadow: 0 0 0 6px rgba(245, 194, 91, 0.3), 0 0 22px rgba(245, 194, 91, 0.55);
+    }
+
+    .home-tile:focus-visible,
+    .mode-btn:focus-visible {
+      transform: translateY(-2px);
+      border-color: var(--gold);
+      background: rgba(245, 194, 91, 0.14);
+    }
+
+    /* =========================================================
+       MOBILE & TOUCH RESPONSIVE TUNING
+       ========================================================= */
+    @media (max-width: 760px) {
+      .topbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 9px 10px;
+        border-radius: 14px;
+      }
+
+      .brand {
+        gap: 9px;
+      }
+
+      .brand-logo {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        font-size: 1.1rem;
+      }
+
+      .brand p {
+        display: none;
+      }
+
+      .nav-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+        gap: 6px;
+        scroll-snap-type: x proximity;
+      }
+
+      .nav-actions::-webkit-scrollbar {
+        display: none;
+      }
+
+      .nav-actions .btn {
+        scroll-snap-align: start;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .btn, .btn-sm {
+        min-height: 44px;
+        padding: 8px 12px;
+        font-size: 0.85rem;
+      }
+
+      .action-row .btn-primary {
+        min-width: 140px;
+        min-height: 50px;
+      }
+
+      .home-tiles {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .net-player-row {
+        grid-template-columns: 44px 1fr;
+      }
+
+      .net-player-row input[type="text"] {
+        grid-column: 1 / -1;
+      }
+
+      .net-join-group {
+        min-width: 100%;
+      }
+
+      .net-join-actions > .btn-primary {
+        width: 100%;
+        min-height: 48px;
+      }
+
+      .rule-toggle {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .inline-select {
+        width: 100%;
+        max-width: 100%;
+      }
+
+      .board-stage {
+        padding: 26px 20px;
+        border-radius: 16px;
+        border-width: 2.5px;
+      }
+
+      .mud-label {
+        font-size: 0.58rem;
+        padding: 1px 6px;
+      }
+
+      .home-pocket {
+        padding: 2px 5px;
+        gap: 2px;
+        max-width: 46%;
+      }
+
+      .home-pocket .token {
+        width: 20px;
+        height: 20px;
+      }
+
+      .cowrie-arena {
+        height: 100px;
+      }
+
+      .modal-backdrop {
+        align-items: flex-end;
+        padding:
+          max(10px, env(safe-area-inset-top))
+          max(8px, env(safe-area-inset-right))
+          max(8px, env(safe-area-inset-bottom))
+          max(8px, env(safe-area-inset-left));
+      }
+
+      .modal {
+        border-radius: 20px 20px 14px 14px;
+        padding: 16px;
+        max-height: 90dvh;
+      }
+
+      .resume-strip {
+        padding: 10px 12px;
+      }
+
+      .resume-strip .btn {
+        flex: 1;
+      }
+    }
+
+    @media (max-width: 350px) {
+      .score-grid {
+        grid-template-columns: 1fr;
+      }
+      .board-stage {
+        padding: 24px 16px;
+      }
+    }
+
+    /* Prevent iOS Safari auto-zoom on input focus & boost touch hit areas */
+    @media (pointer: coarse) {
+      input[type="text"], select {
+        font-size: 16px;
+        min-height: 44px;
+      }
+      .btn, .btn-sm {
+        min-height: 44px;
+      }
+      .rule-toggle input[type="checkbox"] {
+        width: 26px;
+        height: 26px;
+      }
+    }
+
+    /* Landscape phones: keep board & HUD readable side-by-side */
+    @media (max-height: 540px) and (orientation: landscape) and (min-width: 600px) {
+      .game-layout {
+        grid-template-columns: minmax(260px, 84dvh) minmax(240px, 1fr);
+        gap: 12px;
+      }
+      .topbar {
+        padding: 6px 12px;
+        margin-bottom: 8px;
+      }
+      .brand p { display: none; }
+      .board-stage { padding: 22px 20px; }
+      .cowrie-arena { height: 86px; }
+      .log-box { max-height: 90px; }
+    }
+
+    /* =========================================================
+       SMART TV & 10-FOOT / WIDESCREEN DISPLAY (>= 1600px)
+       ========================================================= */
+    @media (min-width: 1600px) {
+      :root {
+        --radius: 20px;
+      }
+
+      .app-shell {
+        max-width: min(1760px, 95vw);
+        padding: clamp(16px, 2.2vw, 44px);
+      }
+
+      .topbar {
+        padding: 14px 22px;
+        margin-bottom: 18px;
+      }
+
+      .brand-logo {
+        width: 54px;
+        height: 54px;
+        font-size: 1.55rem;
+      }
+
+      .brand h1 { font-size: 1.6rem; }
+      .brand p  { font-size: 0.94rem; }
+
+      .btn {
+        min-height: 50px;
+        padding: 10px 18px;
+        font-size: 1rem;
+      }
+
+      .btn-sm {
+        min-height: 46px;
+        padding: 8px 15px;
+        font-size: 0.95rem;
+      }
+
+      .home-tile {
+        padding: 22px;
+      }
+
+      .home-tile h3 { font-size: 1.28rem; }
+      .home-tile p  { font-size: 0.98rem; }
+
+      .game-layout {
+        grid-template-columns: minmax(520px, min(80dvh, 840px)) minmax(380px, 520px);
+        gap: 30px;
+      }
+
+      .board-stage {
+        padding: 46px;
+        border-width: 4px;
+      }
+
+      .mud-label {
+        font-size: 0.92rem;
+        padding: 2px 12px;
+      }
+
+      .home-pocket .token {
+        width: 30px;
+        height: 30px;
+      }
+
+      .token {
+        width: clamp(36px, 3.6vw, 54px);
+        height: clamp(36px, 3.6vw, 54px);
+      }
+
+      .muggu-grid.size-7 .token {
+        width: clamp(28px, 2.8vw, 44px);
+        height: clamp(28px, 2.8vw, 44px);
+      }
+
+      .cowrie-arena {
+        height: 136px;
+      }
+
+      .roll-title { font-size: 1.35rem; }
+      .roll-sub   { font-size: 0.96rem; }
+      .action-row .btn-primary {
+        min-height: 58px;
+        font-size: 1.15rem;
+      }
+
+      .score-tile {
+        padding: 12px 14px;
+        font-size: 0.96rem;
+      }
+
+      .log-box {
+        max-height: 165px;
+        font-size: 0.94rem;
+      }
+
+      :focus-visible {
+        outline: 4px solid var(--gold);
+        outline-offset: 4px;
+        box-shadow: 0 0 0 8px rgba(245, 194, 91, 0.28), 0 0 26px rgba(245, 194, 91, 0.5);
+      }
+    }
+
+    /* Respect reduced motion preferences */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1097,7 +1529,7 @@
   <div class="app-shell">
     <!-- HEADER WITH HOME & DARK MODE -->
     <header class="topbar">
-      <div class="brand" id="brandHomeClick" title="Home" data-i18n-title="navHome">
+      <div class="brand" id="brandHomeClick" role="button" tabindex="0" title="Home" data-i18n-title="navHome">
         <div class="brand-logo" aria-hidden="true" id="brandLogoGlyph">A</div>
         <div>
           <div class="brand-kicker">SwamiVerse</div>
@@ -1115,6 +1547,7 @@
         <button class="btn btn-sm" id="btnLang" title="Switch language">తెలుగు</button>
         <button class="btn btn-sm" id="btnTheme" title="Toggle theme">🌙 Dark</button>
         <button class="btn btn-sm" id="btnSound">🔊 ON</button>
+        <button class="btn btn-sm" id="btnFullscreen" style="display:none;" title="Fullscreen">⛶ Full</button>
         <button class="btn btn-sm btn-primary" id="btnRestart" style="display:none;" data-i18n="navRestart">↻ Restart</button>
       </div>
     </header>
@@ -1177,37 +1610,39 @@
 
         <div class="card">
           <h3 style="margin-top:0;color:var(--gold);" data-i18n="entryRulesTitle">Entry Rules</h3>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th data-i18n="thCowries">Roll</th>
-                <th>5×5 (4)</th>
-                <th>7×7 (8)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td data-i18n="rollRow1">Kannu (1)</td>
-                <td data-i18n="val1">1 coin</td>
-                <td data-i18n="val1">1 coin</td>
-              </tr>
-              <tr>
-                <td data-i18n="rollRow23">2 / 3</td>
-                <td data-i18n="valNone">—</td>
-                <td data-i18n="valNone">—</td>
-              </tr>
-              <tr>
-                <td data-i18n="rollRow4">Chemma (4)</td>
-                <td data-i18n="val2">2 coins</td>
-                <td data-i18n="val4">4 coins</td>
-              </tr>
-              <tr>
-                <td data-i18n="rollRow8">Ashta (8)</td>
-                <td data-i18n="val4">4 coins</td>
-                <td data-i18n="val8">8 (all)</td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="thCowries">Roll</th>
+                  <th>5×5 (4)</th>
+                  <th>7×7 (8)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-i18n="rollRow1">Kannu (1)</td>
+                  <td data-i18n="val1">1 coin</td>
+                  <td data-i18n="val1">1 coin</td>
+                </tr>
+                <tr>
+                  <td data-i18n="rollRow23">2 / 3</td>
+                  <td data-i18n="valNone">—</td>
+                  <td data-i18n="valNone">—</td>
+                </tr>
+                <tr>
+                  <td data-i18n="rollRow4">Chemma (4)</td>
+                  <td data-i18n="val2">2 coins</td>
+                  <td data-i18n="val4">4 coins</td>
+                </tr>
+                <tr>
+                  <td data-i18n="rollRow8">Ashta (8)</td>
+                  <td data-i18n="val4">4 coins</td>
+                  <td data-i18n="val8">8 (all)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p style="font-size:0.83rem;color:var(--chalk-soft);margin-bottom:0;" data-i18n-html="homeTips">
             • 3× same special roll (1/4/8) skips turn.<br/>
             • Safe: X cells &amp; Center.
@@ -1258,7 +1693,7 @@
               <strong data-i18n="lblSurface">Tray Surface</strong>
               <div style="font-size:0.78rem;color:var(--chalk-soft);" data-i18n="lblSurfaceHint">Bounce &amp; friction</div>
             </div>
-            <select id="optPhysicsSurface" style="width:170px;">
+            <select id="optPhysicsSurface" class="inline-select">
               <option value="mud" selected data-i18n="surfMud">Mud (Med)</option>
               <option value="wood" data-i18n="surfWood">Wood (Crisp)</option>
               <option value="brass" data-i18n="surfBrass">Brass (High)</option>
@@ -1306,15 +1741,15 @@
             Auto-saves &amp; rejoins if disconnected.
           </p>
 
-          <div style="display:grid;grid-template-columns:1fr 44px 175px;gap:8px;align-items:center;margin-bottom:12px;">
+          <div class="net-player-row">
             <input type="text" id="netPlayerName" value="Player" maxlength="16" placeholder="Your name" data-i18n-placeholder="phYourName" aria-label="Your online name" />
             <div class="setup-token-preview" id="netTokenPreview" style="border-color:var(--gold);"></div>
             <select id="netPlayerToken" aria-label="Your online token"></select>
           </div>
 
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <div class="net-join-actions">
             <button class="btn btn-primary" id="btnCreateOnlineRoom" data-i18n="btnCreateRoom">＋ Create Room</button>
-            <div style="display:flex;gap:6px;flex:1;min-width:210px;">
+            <div class="net-join-group">
               <input type="text" id="netJoinCode" placeholder="CODE (K7M9P2)" data-i18n-placeholder="phRoomCode" maxlength="6" style="text-transform:uppercase;letter-spacing:0.12em;font-weight:800;" />
               <button class="btn" id="btnJoinOnlineRoom" data-i18n="btnJoinRoom">Join</button>
             </div>
@@ -1358,7 +1793,7 @@
             <div id="lobbyHostOpts" style="display:none;margin-bottom:10px;">
               <div class="rule-toggle">
                 <span><strong data-i18n="lblBoardMode">Board</strong></span>
-                <select id="netBoardSize" style="width:180px;">
+                <select id="netBoardSize" class="inline-select">
                   <option value="5">5×5 (4)</option>
                   <option value="7">7×7 (8)</option>
                 </select>
@@ -1415,7 +1850,7 @@
               <span style="font-size:0.78rem;color:var(--chalk-soft);" id="modeTag">5×5 Classic</span>
             </div>
 
-            <div class="cowrie-arena surface-mud" id="cowrieArena" title="Tap to roll" data-i18n-title="trayTitleTip" aria-live="polite"></div>
+            <div class="cowrie-arena surface-mud" id="cowrieArena" role="button" tabindex="0" title="Tap to roll" data-i18n-title="trayTitleTip" aria-live="polite"></div>
 
             <div class="roll-banner">
               <div class="roll-title" id="rollTitle">Ready</div>
@@ -1452,7 +1887,7 @@
         <h2 id="lbTitle" data-i18n="lbTitle">🏆 Leaderboard</h2>
         <button class="btn btn-sm" id="btnCloseLb" data-i18n="btnClose">✕ Close</button>
       </div>
-      <div id="lbContent"></div>
+      <div id="lbContent" class="table-wrap"></div>
       <div style="margin-top:14px;display:flex;justify-content:flex-end;">
         <button class="btn btn-sm btn-danger" id="btnClearLb" data-i18n="btnResetLb">🗑 Reset</button>
       </div>

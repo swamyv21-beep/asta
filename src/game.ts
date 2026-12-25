@@ -238,6 +238,8 @@ export function initAshtaChamma(): void {
         "<li><strong>Auto-Rejoin:</strong> reconnects cleanly online.</li>",
       winFallback: "Winner!",
       btnPlayAgain: "↻ Play Again",
+      btnFullscreen: "⛶ Full",
+      btnExitFullscreen: "✕ Exit",
     },
     te: {
       brandTitle: "అష్ట చెమ్మా",
@@ -338,6 +340,8 @@ export function initAshtaChamma(): void {
         "<li><strong>ఆటో-రీజాయిన్:</strong> నెట్ రాగానే మళ్ళీ కనెక్ట్.</li>",
       winFallback: "విజేత!",
       btnPlayAgain: "↻ మళ్ళీ ఆడు",
+      btnFullscreen: "⛶ ఫుల్",
+      btnExitFullscreen: "✕ చిన్నది",
     },
   } as const;
 
@@ -353,6 +357,8 @@ export function initAshtaChamma(): void {
   function applyTheme(themeName: string): void {
     const theme: ThemeName = themeName === "dark" ? "dark" : "mud";
     document.documentElement.setAttribute("data-theme", theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#0b0f16" : "#382012");
     const btn = document.getElementById("btnTheme");
     if (btn) {
       btn.textContent = theme === "dark" ? t("☀️ Mud", "☀️ మట్టి") : t("🌙 Dark", "🌙 డార్క్");
@@ -3415,14 +3421,14 @@ export function initAshtaChamma(): void {
           <span class="dot" style="background:${meta.color}"></span>
           <span>${t(meta.en, meta.te)}</span>
         </div>
-        <input type="text" value="${esc(d.name)}" maxlength="16" data-p-name="${sid}" ${d.mode === "off" ? "disabled" : ""} aria-label="${meta.en} player name" />
+        <input type="text" class="setup-name" value="${esc(d.name)}" maxlength="16" data-p-name="${sid}" ${d.mode === "off" ? "disabled" : ""} aria-label="${meta.en} player name" />
         <div class="setup-token-preview" style="border-color:${meta.color};opacity:${d.mode === "off" ? 0.35 : 1};">
           ${TOKENS[validToken(d.token)].svg()}
         </div>
-        <select data-p-token="${sid}" ${d.mode === "off" ? "disabled" : ""} aria-label="${meta.en} token choice">
+        <select class="setup-token" data-p-token="${sid}" ${d.mode === "off" ? "disabled" : ""} aria-label="${meta.en} token choice">
           ${TOKEN_KEYS.map((tk) => `<option value="${tk}" ${d.token === tk ? "selected" : ""}>${t(TOKENS[tk].en, TOKENS[tk].te)}</option>`).join("")}
         </select>
-        <select data-p-mode="${sid}" aria-label="${meta.en} mode">
+        <select class="setup-mode" data-p-mode="${sid}" aria-label="${meta.en} mode">
           <option value="human" ${d.mode === "human" ? "selected" : ""}>${t("👤 Human", "👤 ప్లేయర్")}</option>
           <option value="bot"   ${d.mode === "bot" ? "selected" : ""}>${t("🤖 Bot", "🤖 బాట్")}</option>
           <option value="off"   ${d.mode === "off" ? "selected" : ""}>${t("Off", "ఆఫ్")}</option>
@@ -3629,8 +3635,10 @@ export function initAshtaChamma(): void {
       relBtn.style.display = "none";
     }
 
-    document.querySelectorAll(".cell").forEach((cell) => {
+    document.querySelectorAll<HTMLElement>(".cell").forEach((cell) => {
       cell.classList.remove("legal-dest", "capture-dest", "path-crumb", "step-trail");
+      cell.removeAttribute("tabindex");
+      cell.setAttribute("role", "gridcell");
       const w = cell.querySelector(".cell-tokens");
       if (w) {
         w.innerHTML = "";
@@ -3642,6 +3650,9 @@ export function initAshtaChamma(): void {
       const pocket = el(SEATS[slot].pocketId);
       pocket.innerHTML = "";
       pocket.classList.remove("can-release");
+      pocket.removeAttribute("tabindex");
+      pocket.removeAttribute("role");
+      pocket.removeAttribute("aria-label");
       pocket.style.display = state!.slotToPlayer[slot] ? "flex" : "none";
     });
 
@@ -3652,10 +3663,11 @@ export function initAshtaChamma(): void {
       const po = state!.players[pid];
       if (!po) return;
       const pocket = el(SEATS[po.boardSlot].pocketId);
+      const canRelPocket = pid === p.id && humanCanAct && state!.phase === "await_move" && legal.canRelease > 0;
       po.coins.forEach((coin) => {
         if (coin.status === "home") {
           const elTok = createTokenEl(coin, po.token, false, false);
-          if (pid === p.id && humanCanAct && state!.phase === "await_move" && legal.canRelease > 0) {
+          if (canRelPocket) {
             elTok.classList.add("selectable");
           }
           pocket.appendChild(elTok);
@@ -3668,8 +3680,14 @@ export function initAshtaChamma(): void {
           buckets[key].push(coin);
         }
       });
-      if (pid === p.id && humanCanAct && state!.phase === "await_move" && legal.canRelease > 0) {
+      if (canRelPocket) {
         pocket.classList.add("can-release");
+        pocket.tabIndex = 0;
+        pocket.setAttribute("role", "button");
+        pocket.setAttribute(
+          "aria-label",
+          t(`Enter ${legal.canRelease} coin(s)`, `${legal.canRelease} కాయిన్స్ దింపు`)
+        );
       }
     });
 
@@ -3712,9 +3730,11 @@ export function initAshtaChamma(): void {
         const c = document.querySelector(`.cell[data-coord="${pt[0]},${pt[1]}"]`);
         if (c) c.classList.add("path-crumb");
       }
-      const dest = document.querySelector(`.cell[data-coord="${selMove.destKey}"]`);
+      const dest = document.querySelector<HTMLElement>(`.cell[data-coord="${selMove.destKey}"]`);
       if (dest) {
         dest.classList.add("legal-dest");
+        dest.tabIndex = 0;
+        dest.setAttribute("role", "button");
         if (selMove.wouldCut) dest.classList.add("capture-dest");
       }
     }
@@ -4118,6 +4138,48 @@ export function initAshtaChamma(): void {
     el("btnSound").textContent = on ? "🔊 ON" : "🔇 OFF";
   });
 
+  const btnFullscreen = document.getElementById("btnFullscreen");
+  const getFullscreenEl = (): Element | null =>
+    document.fullscreenElement ||
+    (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+    null;
+  const isFullscreenSupported = (): boolean =>
+    Boolean(
+      document.fullscreenEnabled ||
+      (document as Document & { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled
+    );
+  const updateFullscreenBtn = (): void => {
+    if (!btnFullscreen) return;
+    if (!isFullscreenSupported()) {
+      btnFullscreen.style.display = "none";
+      return;
+    }
+    btnFullscreen.style.display = "inline-flex";
+    const active = Boolean(getFullscreenEl());
+    btnFullscreen.textContent = tr(active ? "btnExitFullscreen" : "btnFullscreen");
+    btnFullscreen.setAttribute("aria-pressed", String(active));
+  };
+  if (btnFullscreen) {
+    btnFullscreen.addEventListener("click", () => {
+      try {
+        if (getFullscreenEl()) {
+          const exit =
+            document.exitFullscreen ||
+            (document as Document & { webkitExitFullscreen?: () => Promise<void> }).webkitExitFullscreen;
+          if (exit) exit.call(document)?.catch?.(() => {});
+        } else {
+          const docEl = document.documentElement as HTMLElement & {
+            webkitRequestFullscreen?: () => Promise<void>;
+          };
+          const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+          if (req) req.call(docEl)?.catch?.(() => {});
+        }
+      } catch {}
+    });
+    document.addEventListener("fullscreenchange", updateFullscreenBtn);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenBtn);
+  }
+
   // Unlock Web Audio cleanly on first interaction for mobile & iframe browsers
   document.addEventListener("pointerdown", () => Sound.unlock(), { once: true });
   document.addEventListener("keydown", () => Sound.unlock(), { once: true });
@@ -4187,6 +4249,7 @@ export function initAshtaChamma(): void {
     if (el("modalLeaderboard").classList.contains("open")) renderLeaderboard();
     restartConfirm.refresh();
     clearLbConfirm.refresh();
+    updateFullscreenBtn();
   }
 
   el("btnLang").addEventListener("click", () => {
@@ -4248,24 +4311,191 @@ export function initAshtaChamma(): void {
     });
   });
 
+  /* TV Remote / Smart TV D-Pad Spatial Navigation & Keyboard Accessibility */
+  function getActiveFocusRoot(): HTMLElement {
+    const modalIds = ["modalWinner", "modalLeaderboard", "modalRules"];
+    for (const id of modalIds) {
+      const m = document.getElementById(id);
+      if (m && m.classList.contains("open")) return m;
+    }
+    return document.body;
+  }
+
+  function getFocusableTargets(root: HTMLElement): HTMLElement[] {
+    const sel = [
+      'button:not(:disabled):not([tabindex="-1"])',
+      'input:not(:disabled):not([type="hidden"]):not([tabindex="-1"])',
+      'select:not(:disabled):not([tabindex="-1"])',
+      'summary:not([tabindex="-1"])',
+      '[role="button"]:not([tabindex="-1"])',
+    ].join(",");
+
+    const items: HTMLElement[] = [];
+    root.querySelectorAll<HTMLElement>(sel).forEach((node) => {
+      if (node.closest(".screen:not(.active)")) return;
+      if (node.closest(".modal-backdrop:not(.open)")) return;
+      const details = node.closest("details");
+      if (details && !details.open && node.tagName !== "SUMMARY") return;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) return;
+      const style = window.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return;
+      items.push(node);
+    });
+    return items;
+  }
+
+  function moveSpatialFocus(dir: "up" | "down" | "left" | "right"): boolean {
+    const root = getActiveFocusRoot();
+    const candidates = getFocusableTargets(root);
+    if (!candidates.length) return false;
+
+    const current = document.activeElement as HTMLElement | null;
+    if (!current || !candidates.includes(current)) {
+      const target = candidates[0];
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      return true;
+    }
+
+    const cr = current.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2;
+    const cy = cr.top + cr.height / 2;
+
+    let best: HTMLElement | null = null;
+    let bestScore = Infinity;
+
+    for (const elCand of candidates) {
+      if (elCand === current) continue;
+      const r = elCand.getBoundingClientRect();
+      const tx = r.left + r.width / 2;
+      const ty = r.top + r.height / 2;
+      const dx = tx - cx;
+      const dy = ty - cy;
+
+      let primary = 0;
+      let cross = 0;
+      if (dir === "right") {
+        if (dx <= 8) continue;
+        primary = dx;
+        cross = Math.abs(dy);
+      } else if (dir === "left") {
+        if (dx >= -8) continue;
+        primary = -dx;
+        cross = Math.abs(dy);
+      } else if (dir === "down") {
+        if (dy <= 8) continue;
+        primary = dy;
+        cross = Math.abs(dx);
+      } else {
+        if (dy >= -8) continue;
+        primary = -dy;
+        cross = Math.abs(dx);
+      }
+
+      // Strongly favor elements aligned along the pressed axis
+      const score = primary + cross * 2.25;
+      if (score < bestScore) {
+        bestScore = score;
+        best = elCand;
+      }
+    }
+
+    if (best) {
+      best.focus({ preventScroll: true });
+      best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      return true;
+    }
+    return false;
+  }
+
   document.addEventListener("keydown", (e) => {
-    if (e.code === "Escape") {
+    const active = document.activeElement as HTMLElement | null;
+    const tag = active?.tagName || "";
+    const isTextInput =
+      tag === "INPUT" &&
+      !["checkbox", "radio", "button", "submit"].includes(
+        ((active as HTMLInputElement).type || "").toLowerCase()
+      );
+    const isEditable = isTextInput || tag === "TEXTAREA";
+
+    // Handle Back / Escape (also supports Smart TV remote Back keys)
+    if (
+      e.code === "Escape" ||
+      e.key === "GoBack" ||
+      e.key === "BrowserBack" ||
+      (e.key === "Backspace" && !isEditable)
+    ) {
       if (el("modalLeaderboard").classList.contains("open")) {
+        e.preventDefault();
         el("modalLeaderboard").classList.remove("open");
         return;
       }
       if (el("modalRules").classList.contains("open")) {
+        e.preventDefault();
         el("modalRules").classList.remove("open");
         return;
       }
+      if (el("modalWinner").classList.contains("open")) {
+        e.preventDefault();
+        Confetti.clear();
+        el("modalWinner").classList.remove("open");
+        return;
+      }
+      if (
+        (e.key === "GoBack" || e.key === "BrowserBack") &&
+        (el("screen-setup").classList.contains("active") ||
+          el("screen-online").classList.contains("active"))
+      ) {
+        e.preventDefault();
+        goHome();
+        return;
+      }
     }
+
+    // Activate role="button" controls (brand, cowrie tray, home pocket, legal cell) via Enter/Space
+    if (
+      !e.repeat &&
+      (e.code === "Enter" || e.code === "Space") &&
+      active &&
+      active.getAttribute("role") === "button" &&
+      active.tagName !== "BUTTON"
+    ) {
+      e.preventDefault();
+      active.click();
+      return;
+    }
+
+    // D-pad / Arrow spatial navigation for Smart TVs & keyboard users
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")
+    ) {
+      if (isEditable) return;
+      if (tag === "SELECT" && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
+      const dir =
+        e.key === "ArrowUp"
+          ? "up"
+          : e.key === "ArrowDown"
+          ? "down"
+          : e.key === "ArrowLeft"
+          ? "left"
+          : "right";
+      if (moveSpatialFocus(dir)) {
+        e.preventDefault();
+        return;
+      }
+    }
+
     if (
       !e.repeat &&
       (e.code === "Space" || e.code === "Enter") &&
       el("screen-game").classList.contains("active")
     ) {
-      const activeTag = document.activeElement?.tagName;
-      if (activeTag === "BUTTON" || activeTag === "INPUT" || activeTag === "SELECT") return;
+      if (tag === "BUTTON" || tag === "INPUT" || tag === "SELECT" || tag === "SUMMARY") return;
+      if (active?.getAttribute("role") === "button") return;
       if (!el<HTMLButtonElement>("btnThrow").disabled) {
         e.preventDefault();
         onThrow();
